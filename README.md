@@ -54,7 +54,7 @@ Os testes rodam o código real do addon com uma API do GMod simulada. **Não sub
 
 | Branch | Para quê |
 |---|---|
-| `main` | Versão publicada do Outfitter HnS. |
+| `main` | Versão publicada do Outfitter HnS. **Ainda não existe**: crie-a a partir de `claude/kind-hypatia-hq9bn7` depois da revisão (e, se quiser, troque a branch padrão do repositório de `dev` para `main`). |
 | `dev` | Espelho do `dev` do Metastruct/outfitter, para puxar novidades do original (`git merge upstream/dev`). |
 | `claude/*`, `feat/*`, `fix/*` | Trabalho em andamento; entram na `main` por PR. |
 

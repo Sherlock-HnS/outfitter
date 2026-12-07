@@ -55,53 +55,12 @@ function api.apply(data)
 	return true
 end
 
-do
-    local blocklist_key = Tag .. '_model_blocklist'
-    local function save_blocklist(t)
-        util.SetPData("0", blocklist_key, json.encode(t))
-    end
-    local function load_blocklist()
-        local s = util.GetPData("0", blocklist_key, false)
-        if not s or s == "" or s == "nil" then return {} end
-        local ok, t = pcall(json.decode, s)
-        if not ok or not t then return {} end
-        return t
-    end
-    local blocklist = load_blocklist()
-
-    function api.block(mdl)
-        if not mdl then return end
-        blocklist[mdl] = true
-        save_blocklist(blocklist)
-        for _, ply in ipairs(player.GetAll()) do
-            if ply.outfitter_mdl == mdl then
-                ply:EnforceModel(false)
-            end
-        end
-    end
-
-    function api.unblock(mdl)
-        if not mdl then return end
-        blocklist[mdl] = nil
-        save_blocklist(blocklist)
-        for _, ply in ipairs(player.GetAll()) do
-            local data = api.get_player_networked_data(ply)
-            if data and data.mdl == mdl then
-                ply.outfitter_nvar = nil
-                OnPlayerVisible(ply)
-            end
-        end
-    end
-
-    function api.is_blocked(mdl)
-        if not mdl then return false end
-        return blocklist[mdl] == true
-    end
-
-    function api.get_blocklist()
-        return blocklist
-    end
-end
+-- Sherlock HnS: a lista pessoal de modelos bloqueados foi removida, ela escondia a skin dos
+-- outros só para quem a usava. As funções ficam para addons que ainda as chamam.
+function api.block() end
+function api.unblock() end
+function api.is_blocked() return false end
+function api.get_blocklist() return {} end
 
 ---Returns the decoded networked outfit data for any player, or nil.
 ---@param ply Player
@@ -136,9 +95,6 @@ function api.describe_outfit_error(ply)
     end
 
     if data then
-        if api.is_blocked(data.mdl) then
-            return "Hidden by your outfit blocklist", data
-        end
         if ply.enforce_model == data.mdl then
             return nil
         end
@@ -165,10 +121,6 @@ function api.retry_outfit(ply)
     end
     if not mdl then return false, "no_outfit" end
 
-    if api.is_blocked(mdl) then
-        api.unblock(mdl)
-    end
-
     if download_path and tonumber(download_path) then
         TemporarilyAllowWS(download_path)
         ResetWS(download_path)
@@ -180,10 +132,6 @@ function api.retry_outfit(ply)
 
     return true
 end
-
-hook.Add("CanOutfit", Tag, function(pl, mdl, download_info)
-    if api.is_blocked(mdl) then return false end
-end)
 
 _M.api = api
 
@@ -222,19 +170,11 @@ if CLIENT then
                     if ent.outfitter_last_error then
                         last = ent.outfitter_last_error
                         reason = ExplainErrorCode(last.error, last.download_path) or last.error or "Unknown error"
-                    elseif api.is_blocked(netdata.mdl) then
-                        reason = "Hidden by your outfit blocklist"
                     else
                         reason = "Unknown error"
                     end
 
                     submenu:AddOption(reason, function() end):SetImage("icon16/exclamation.png")
-
-                    if api.is_blocked(netdata.mdl) then
-                        submenu:AddOption("Unblock Outfit", function()
-                            api.unblock(netdata.mdl)
-                        end):SetImage("icon16/status_online.png")
-                    end
 
                     submenu:AddOption("Temporarily Unblock & Retry", function()
                         api.retry_outfit(ent)
@@ -254,15 +194,6 @@ if CLIENT then
             end
 
             if mdl then
-                if api.is_blocked(mdl) then
-                    submenu:AddOption("Unblock Outfit", function()
-                        api.unblock(mdl)
-                    end):SetImage("icon16/status_online.png")
-                else
-                    submenu:AddOption("Block Outfit", function()
-                        api.block(mdl)
-                    end):SetImage("icon16/status_offline.png")
-                end
                 local failed = ent.outfitter_last_error
                     or (download_path and _load_info_history[download_path] and _load_info_history[download_path].state == "error")
                 if failed then

@@ -31,6 +31,7 @@ local function SET(pl)
 
 	pl.outfitter_mdl = mdl
 	pl.outfitter_download_info = download_info
+	if mdl and ret then ApplyAppearance(pl) end
 	if not ret then
 		dbge("SET FAIL?", ret, mdl, download_info)
 	end
@@ -319,18 +320,48 @@ function AcquireAssets(download_info, pl, mdl, dependency_manifest)
 end
 
 function RemoveOutfit()
+	timer.Remove(Tag .. "_broadcast") -- um envio adiado mandaria a roupa removida
 	NetworkOutfit()
 	OnChangeOutfit(LocalPlayer())
 end
 
-function BroadcastMyOutfit(a)
-	assert(not a)
-	local mdl, download_info, s, bg = LocalPlayer():OutfitInfo()
-	local dependency_manifest = LocalPlayer():OutfitDependencyManifest()
-	if not ShouldMountChildren() then dependency_manifest = nil end
-	dbg("BroadcastMyOutfit", mdl, download_info, s, bg, DependencyManifestID(dependency_manifest))
+-- BroadcastMyOutfit: manda ao servidor o outfit atual com skin e bodygroups.
+-- O servidor recusa um envio que chega menos de 14 s depois do anterior (NetDataShouldLimit
+-- em sv.lua). Uma troca feita nesse intervalo ficava só na tela de quem trocou. Agora o envio
+-- espera o intervalo e manda o estado mais novo.
+local BROADCAST_GAP = 15
+local BROADCAST_TIMER = Tag .. "_broadcast"
+local last_broadcast = -math.huge
 
-	NetworkOutfit(mdl, download_info, dependency_manifest)
+local function SendMyOutfitNow()
+	timer.Remove(BROADCAST_TIMER)
+	local pl = LocalPlayer()
+	if not IsValid(pl) then return end
+
+	local mdl, download_info, skin, bodygroups = pl:OutfitInfo()
+	local dependency_manifest = pl:OutfitDependencyManifest()
+	if not ShouldMountChildren() then dependency_manifest = nil end
+	skin = tonumber(skin) or 0
+	dbg("BroadcastMyOutfit", mdl, download_info, skin, bodygroups, DependencyManifestID(dependency_manifest))
+
+	-- limpar o outfit não conta no limite do servidor
+	if mdl then last_broadcast = RealTime() end
+	NetworkOutfit(mdl, download_info, dependency_manifest, skin, bodygroups)
+end
+
+-- delay opcional junta várias mudanças seguidas (ex.: bodygroups) num envio só
+function BroadcastMyOutfit(delay)
+	local mdl, download_info = LocalPlayer():OutfitInfo()
+
+	local wait = tonumber(delay) or 0
+	if mdl then wait = math.max(wait, last_broadcast + BROADCAST_GAP - RealTime()) end
+
+	if wait > 0 then
+		dbg("BroadcastMyOutfit", "envio em", math.ceil(wait), "s")
+		timer.Create(BROADCAST_TIMER, wait, 1, SendMyOutfitNow)
+	else
+		SendMyOutfitNow()
+	end
 
 	return mdl, download_info
 end

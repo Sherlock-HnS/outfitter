@@ -216,6 +216,8 @@ inc 'cl_util'	'cl'
 inc 'gma'		'sh'
 inc 'cl_hacks'	'cl'
 inc 'sh'		'sh'
+inc 'sh_hns'	'sh'
+inc 'sh_cooldown'	'sh'
 inc 'sv'		'sv'
 inc 'cows'		'cl'
 inc 'cl'		'cl'
@@ -226,6 +228,7 @@ inc 'gui_ofworkshopicon'	'cl'
 inc 'gui_workshop'	'cl'
 inc 'gui_bodygroups'		'cl'
 inc 'gui'		'cl'
+inc 'cl_wardrobe'	'cl'
 
 inc 'net'		'sh'
 
@@ -236,3 +239,18 @@ inc 'cl_hud'	'cl'
 gma.rebuild_nolua_cache_purge(function(path)
 	dbgn(4,"Attempting cleaning cache: "..tostring(path))
 end)
+
+-- O Outfitter original usa os mesmos arquivos e nomes de rede que este addon.
+-- Com os dois montados a Steam mistura os arquivos e o comportamento fica imprevisível.
+for _, addon in ipairs(engine.GetAddons()) do
+	if tostring(addon.wsid) == '882463775' and addon.mounted then
+		local warning = '[Outfitter HnS] O Outfitter original (882463775) está ativo. Desative-o para evitar conflitos.'
+		MsgC(Color(255, 120, 60), warning, '\n')
+		if CLIENT then
+			hook.Add('InitPostEntity', 'outfitter_hns_conflict', function()
+				timer.Simple(5, function() chat.AddText(Color(255, 120, 60), warning) end)
+			end)
+		end
+		break
+	end
+end

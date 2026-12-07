@@ -105,7 +105,7 @@ function PANEL:CreatePanels()
 	for k, part in next, self.parts do
 		if #part.models < 2 then
 			part.n = nil
-			continue
+			goto continue_part
 		end
 
 		local value = 0
@@ -128,6 +128,7 @@ function PANEL:CreatePanels()
 			part.n = n
 			self:UpdateBG()
 		end
+		::continue_part::
 	end
 
 	if self.row_count == 0 then

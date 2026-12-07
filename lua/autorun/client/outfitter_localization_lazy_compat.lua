@@ -39,7 +39,7 @@ local function apply_properties(content)
 	local adds = 0
 
 	for line in content:gmatch("[^\r\n]+") do
-		if line:match("^%s*#") or line:match("^%s*$") then continue end
+		if line:match("^%s*#") or line:match("^%s*$") then goto continue_line end
 
 		local key, value = line:match("([^=]+)=(.*)")
 
@@ -47,6 +47,7 @@ local function apply_properties(content)
 			language.Add(key, unescape(value))
 			adds = adds + 1
 		end
+		::continue_line::
 	end
 
 	return adds

@@ -1,131 +1,63 @@
-# Outfitter: Multiplayer player models
+# Outfitter HnS
 
-Now you can wear workshop playermodels also in multiplayer! (*Yes, others will also see what you wear, usually!*)
+Outfitter do **Sherlock HnS**: cada jogador usa uma skin de Workshop e **todos veem a skin de todos**, igual para todo mundo.
 
----
+É um fork de [Metastruct/outfitter](https://github.com/Metastruct/outfitter) (`dev`), recomeçado do código original com os recursos do Sherlock HnS portados por cima. O README original está em [README.upstream.md](README.upstream.md).
 
-You can test the addon on [Meta Construct](http://metastruct.github.io) servers.
+## O que muda em relação ao original
 
-### Download
+| Recurso | Como funciona |
+|---|---|
+| **Skins visíveis para todos** | Sem "só amigos", distância, desligar o Outfitter, lista de bloqueio ou limite de tamanho por jogador. Dependências (texturas) sempre montadas; limite único de 250 MB. O bloqueio de conteúdo +18 continua. |
+| **Skin e bodygroups no payload** | O que vai ao servidor leva modelo, download, dependências, **skin e bodygroups**. Quem entra depois ou sai e volta da vista vê igual. |
+| **Reaplicação do modelo** | O cliente vigia quem tem outfit (4×/s). Se o servidor trocar o modelo (início/fim de partida, respawn, morte), o outfit volta com a skin e os bodygroups certos, sem esperar o jogador reentrar na PVS. |
+| **Trava durante a partida** | Troca de outfit durante a partida fica na fila e entra quando ela acaba. Skin/bodygroup do mesmo outfit usa `sherlockhns_lock_skin`. Usa `SherlockHNS.IsLive` do gamemode. |
+| **Limite de troca** | Uma troca de addon a cada `outfitter_change_cooldown` s (padrão 90). Skin/bodygroup do mesmo addon e voltar ao padrão são livres. |
+| **Guarda-roupa** | Dentro do menu do Sherlock HnS (`GUIOpen(parent)`): skin atual, biblioteca salva, Oficina. O editor completo do original fica em "Opções avançadas". |
+| **Corpo criado por pill** | `prop_ragdoll` criado por pill ganha a roupa do dono (`outfitter.SetRagdollOwner(rag, ply)` para marcar à mão). |
+| **Envio adiado** | Uma troca feita dentro do limite do servidor (14 s) é adiada, não perdida. |
+| **Lista de confiança** | Sem limite nem trava: SteamIDs de `outfitter_whitelist` e a equipe de fábrica. |
 
- - [**Steam Workshop**](http://steamcommunity.com/sharedfiles/filedetails/?id=882463775)
- - [**Git repo (amalgamation branch)**](https://github.com/Metastruct/outfitter/tree/amalgamation)
+Removido de propósito: execução de autorun de Workshop no servidor (`outfitter_sv_autorun_*`) e `outfit_command`, que existiam na versão anterior deste repositório.
 
+## Integração com o gamemode
 
-### Known working gamemodes
-- [x] Sandbox
-- [x] Base
-- [X] TTT2 (partial, model changing can still break things)
-- [ ] Prophunt (do not use, outfitter can be disabled!)
-- [ ] Jazztronauts (partial)
+O Outfitter só **lê** o estado do gamemode; nada precisa ser chamado:
 
+- `GetGlobalInt("sherlockhns_state")` + `SherlockHNS.IsLive(state)`: define quando há partida.
+- `GetGlobalBool("sherlockhns_lock_skin")`: trava também skin/bodygroup durante a partida (padrão ligado).
+- `outfitter.IsOutfitChangeBlocked(ply)` / `outfitter.IsSkinChangeBlocked(ply)`: para o menu avisar antes de abrir.
+- O modelo padrão do gamemode **não pode** ser reaplicado à toa: o servidor só deve chamar `SetModel` quando o modelo muda de fato (o Outfitter reforça o modelo no cliente e reaplica quando o servidor o troca, mas um `SetModel` repetido gera atualização desnecessária).
 
-### How to use?
+Servidor: `outfitter_lock_system` (`auto`/`sherlock`/`pillroulette`/`none`), `outfitter_lock_outfit`, `outfitter_allow_midgame_skin`, `outfitter_change_cooldown`, `outfitter_whitelist`, `outfitter_trust_hardcoded_whitelist`.
 
-![how to use](http://i.imgur.com/BCuhbp1.png "outfitter opens from context menu")
+## Instalação e publicação
 
-### Screenshots
+O repositório já traz as dependências (`lua/includes/modules`, `lua/gurl`), então a pasta é o addon: não precisa de `npm`.
 
-![](http://i.imgur.com/hFsWKi4.png)
+- Branch de publicação: **`main`**. O workflow [`publish-workshop.yml`](.github/workflows/publish-workshop.yml) valida o pacote em todo PR e publica no Workshop a partir da `main`.
+- Variável do repositório `WORKSHOP_ID` = ID do item (a primeira vez, rode o workflow à mão marcando `create_new`).
+- Segredos: `STEAM_USER`, `STEAM_PASS`, `STEAM_SHARED_SECRET`.
+- Não monte este addon junto do Outfitter original (882463775): usam os mesmos arquivos e nomes de rede. O addon avisa no console se os dois estiverem ativos.
 
-![](http://i.imgur.com/z8T362B.png)
+## Testes
 
-## HTTP URL Feature
+```bash
+python -m pip install lupa
+python tests/syntax.py   # todo .lua compila no LuaJIT
+python tests/run.py      # testes sem o GMod (payload, trava, limite de troca, fila, sincronia, ragdoll, visibilidade)
+```
 
-Outfitter now supports downloading outfits directly from HTTP URLs in addition to Steam Workshop. Just paste the URL to your .gma file to the URL field in outfitter GUI!
+Os testes rodam o código real do addon com uma API do GMod simulada. **Não substituem testar no jogo.**
 
-**Supported URL providers** (auto-transformed to direct-download links):
-- Dropbox (`dl.dropbox.com`, `www.dropbox.com`)
-- Google Drive (`drive.google.com`)
-- GitLab (`gitlab.com`)
-- OneDrive (`onedrive.live.com`)
-- GitHub (`github.com` blob → raw)
+## Branches
 
+| Branch | Para quê |
+|---|---|
+| `main` | Versão publicada do Outfitter HnS. |
+| `dev` | Espelho do `dev` do Metastruct/outfitter, para puxar novidades do original (`git merge upstream/dev`). |
+| `claude/*`, `feat/*`, `fix/*` | Trabalho em andamento; entram na `main` por PR. |
 
-## Amalgamation Build
+## Licença e créditos
 
-The amalgamation is a CI build process that bundles Outfitter with all its external Lua dependencies into a single self-contained branch (`amalgamation`).
-
-
-## ConVars
-
-### Client
-
-| ConVar | Default | Description |
-|--------|---------|-------------|
-| `outfitter_enabled` | `1` | Toggle outfit showing on/off |
-| `outfitter_download_notifications` | `0` | Show download progress notifications |
-| `outfitter_fix_error_players` | `1` | Fix error player models |
-| `outfitter_sounds` | `1` | Play informational sounds |
-| `outfitter_hands` | `1` | Guess hands for playermodels |
-| `outfitter_animfix_oldmethod` | `0` | Use fullupdate for local player animations (legacy fix) |
-| `outfitter_distance_mode` | `-1` | Distance mode: -1=server preference, 0=force disable, 1=force enable |
-| `outfitter_distance` | `2047` | Max distance (in units) for outfit downloads |
-| `outfitter_nohighperf` | `0` | Disable high performance mode |
-| `outfitter_use_autoblacklist` | `0` | Auto-blacklist outfits that crash you |
-| `outfitter_allow_dependencies` | `1` | Mount selected workshop dependencies with outfits |
-| `outfitter_extra_safe_downloading` | `0` | Extra safe / paranoid download mode |
-| `nsfw` | `1` | Allow NSFW content (Steam text filter can still block) |
-| `outfitter_download_strip_lua` | `1` | Strip Lua files from downloaded GMAs (exploit protection) |
-| `outfitter_allow_http_test` | `0` | Allow HTTP downloads from outside workshop (UNSAFE) |
-| `outfitter_allow_unsafe_http` | `0` | Load outfits from untrusted URLs (may leak IP) |
-| `outfitter_unsafe` | `0` | Remove some outfit checks (not saved, for self only) |
-| `outfitter_friendsonly` | `0` | Block outfits from non-friends |
-| `outfitter_failsafe` | `0` | Ticked automatically if crash detected after applying outfit |
-| `outfitter_maxsize` | `60` | Max download size (MB) for an outfit + selected dependencies |
-| `outfitter_gui_focusdim` | `0` | Dim GUI when mouse leaves the window |
-| `outfitter_player_menu` | `1` | Show a menu item on each player to open their outfit workshop page |
-| `outfitter_disable_decompress_helper` | `1` | Disable external decompression helper |
-| `outfitter_dbg` | `0` | Print debug info to console |
-| `outfitter_dbg_tosv` | `0` | Send debug messages to server console |
-
-### Server
-
-| ConVar | Default | Flags | Description |
-|--------|---------|-------|-------------|
-| `_outfitter_version` | `0.11.0` | `FCVAR_NOTIFY` | Outfitter version number |
-| `outfitter_sv_distance` | `1` | `FCVAR_REPLICATED, FCVAR_ARCHIVE, FCVAR_NOTIFY` | Server-side distance check suggestion |
-| `outfitter_dbg` | `1` | | Server debug level |
-| `outfitter_dbg_tosv` | `0` | | Debug messages to server console |
-
-### Commands
-
-| Command | Description |
-|---------|-------------|
-| `outfitter` / `outfitter_cmd` | Chat-style command: `!outfitter <id/url>`, `apply`, `cancel`, etc. |
-| `outfitter_open` | Open the outfit selection GUI |
-| `outfitter_about` | Open about/credits dialog |
-| `outfitter_blacklist_clear` | Clear the crash blacklist |
-| `outfitter_blacklist_dump` | Dump the crash blacklist |
-| `outfitter_bodygroups_list` | List bodygroups for current/specified model |
-| `outfitter_bodygroups_set` | Set bodygroups (e.g. `HeadAttachment=0,Backpack=2`) |
-| `outfitter_skin_set` | Set skin number |
-| `outfitter_camera_toggle` | Toggle thirdperson camera |
-| `outfitter_testmode` | (Admin) Spawn bots with test outfits |
-
-### Questions / Support / Troubleshooting
-
- - [https://github.com/Metastruct/outfitter/issues](https://github.com/Metastruct/outfitter/issues)
-
-
-### Development
-
-See [DEVELOPERS.md](DEVELOPERS.md) for dependencies and mount flow.
-
-### Credits
-
- - [Meta Construct](http://metastruct.net)
- - See ingame about dialog
- 
-### License
-
-The addon and all contributions to it are licensed to Meta Construct for use as seen fit (including selling [under a more permissive license](https://creativecommons.org/licenses/by-nd/4.0/)) to ensure further development (including relicensing the whole addon and all contributions under a more permissive license such as [AGPL/MIT](https://choosealicense.com/) in the future). Meta Construct may also transfer (not duplicate) its rights.
-
-The addon is licensed under [Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International Public License]( https://creativecommons.org/licenses/by-nc-nd/4.0/).
-
-
-### Contributing
-
-By committing you put your code under the license above.
-
-Alternatively, declare your contributions under [Unlicense](http://unlicense.org). We will attempt to honor attribution the best we can.
+Código original: [Meta Construct](http://metastruct.net) / Python1320 e colaboradores (ver o diálogo "sobre" no jogo). O addon original é licenciado sob [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/), conforme o [README original](README.upstream.md#license). Este fork é mantido pela Sherlock HnS.

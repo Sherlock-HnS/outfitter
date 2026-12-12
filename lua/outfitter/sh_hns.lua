@@ -1,5 +1,5 @@
 -- sh_hns.lua
--- Integração do Outfitter com o Sherlock HnS (e com o PillRoulette): lista de
+-- Integração do Outfitter com o Sherlock HnS: lista de
 -- confiança, trava de troca durante a partida e troca de skin no meio dela.
 -- Tudo aqui é opcional: sem o gamemode carregado nada trava.
 local Tag = 'outfitter'
@@ -62,82 +62,50 @@ function IsWhitelistedPlayer(pl)
 end
 
 -- ============================================================
--- Trava de troca durante a partida
+-- Trava de troca durante a partida (Sherlock HnS)
+--
+-- O gamemode diz se a trava está ligada (sherlockhns_lock_outfit, opção do painel
+-- admin) e o que é "partida em andamento" (SherlockHNS.IsLive). Sem o gamemode o
+-- estado fica em 0 (aguardando) e nada trava.
+-- GetGlobal* devolve o padrão passado quando a chave não existe, então o convar
+-- abaixo só vale enquanto o gamemode não publicou a opção.
 -- ============================================================
-local LOCK_SYSTEM = CreateConVar(
-	"outfitter_lock_system", "auto",
-	{ FCVAR_ARCHIVE, FCVAR_REPLICATED },
-	"Outfit lock integration: auto | sherlock | pillroulette | none"
-)
-
 local LOCK_FALLBACK = CreateConVar(
 	"outfitter_lock_outfit", "1",
 	{ FCVAR_ARCHIVE, FCVAR_NOTIFY, FCVAR_REPLICATED },
-	"Block outfit changes during a match (used only if the gamemode doesn't provide pr_lock_outfit)"
+	"Block outfit changes during a match (used only if the gamemode doesn't publish sherlockhns_lock_outfit)"
 )
 
 local function ShouldBlockOutfit()
-	if GetGlobalBool("pr_lock_outfit", nil) ~= nil then
-		return GetGlobalBool("pr_lock_outfit", true)
-	end
-	return LOCK_FALLBACK:GetBool()
+	return GetGlobalBool("sherlockhns_lock_outfit", LOCK_FALLBACK:GetBool())
 end
 
--- Sherlock HnS: o gamemode diz o que é "partida em andamento" (SherlockHNS.IsLive),
--- então estados novos, como o intervalo entre partidas, entram sem mexer aqui.
--- Sem o helper (gamemode antigo) só ACTIVE (2) e LMS (5) travam.
-local function SH_Available()
-	return GetGlobalInt("sherlockhns_state", nil) ~= nil
-end
-
-local function SH_IsLive()
+-- Sem o helper (gamemode antigo) só ACTIVE (2) e LMS (5) contam como partida.
+local function IsLive()
 	local state = GetGlobalInt("sherlockhns_state", 0)
 	local SH = rawget(_G, "SherlockHNS")
 	if SH and SH.IsLive then return SH.IsLive(state) == true end
 	return state == 2 or state == 5
 end
 
-local function SH_IsBlocked(pl)
-	if not ShouldBlockOutfit() or not SH_IsLive() then return false end
+-- Joga a partida agora: runner ou killer com a partida no ar (espectador e menu ficam livres)
+local function PlaysLiveMatch(pl)
+	if not IsLive() then return false end
 	local team = pl:Team()
-	if team == TEAM_SPECTATOR then return false end
-	return team == TEAM_HIDERS or team == TEAM_KILLERS
-end
-
--- PillRoulette / Pill-Legacy
-local function PR_Available()
-	return GetGlobalBool("pr_hs_active", nil) ~= nil
-end
-
-local function PR_IsBlocked(pl)
-	if not ShouldBlockOutfit() or not GetGlobalBool("pr_hs_active", false) then return false end
-	local role = pl:GetNWString("pr_role", "none")
-	return role == "tagger" or role == "runner"
+	return team ~= nil and (team == TEAM_HIDERS or team == TEAM_KILLERS)
 end
 
 -- true = o servidor vai recusar (ou enfileirar) a troca de outfit deste jogador agora
 function IsOutfitChangeBlocked(pl)
 	if not IsValid(pl) or IsWhitelistedPlayer(pl) then return false end
-
-	local mode = LOCK_SYSTEM:GetString():lower()
-	if mode == "none" then return false end
-	if mode == "sherlock" then return SH_Available() and SH_IsBlocked(pl) or false end
-	if mode == "pillroulette" then return PR_Available() and PR_IsBlocked(pl) or false end
-
-	-- Com o gamemode do Sherlock carregado ele decide. Sem isso, um GetGlobalBool que
-	-- devolve false (e não nil) para chave nunca definida faria PR_Available() valer
-	-- sempre e a trava do Sherlock nunca seria consultada.
-	if rawget(_G, "SherlockHNS") and SH_Available() then return SH_IsBlocked(pl) end
-	if PR_Available() then return PR_IsBlocked(pl) end
-	if SH_Available() then return SH_IsBlocked(pl) end
-	return false
+	return ShouldBlockOutfit() and PlaysLiveMatch(pl)
 end
 
 -- Skin/bodygroup do mesmo outfit durante a partida: travado quando o gamemode pede
 -- (sherlockhns_lock_skin) ou quando o admin desligou a troca no meio da partida
--- (outfitter_allow_midgame_skin 0).
+-- (outfitter_allow_midgame_skin 0). Independe da trava de outfit.
 function IsSkinChangeBlocked(pl)
 	if not IsValid(pl) or IsWhitelistedPlayer(pl) then return false end
-	if GetGlobalBool("sherlockhns_lock_skin", true) == false and CanChangeSkinMidgame() then return false end
-	return IsOutfitChangeBlocked(pl)
+	local lock = GetGlobalBool("sherlockhns_lock_skin", true) or not CanChangeSkinMidgame()
+	return lock and PlaysLiveMatch(pl)
 end

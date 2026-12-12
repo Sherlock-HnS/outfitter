@@ -72,19 +72,27 @@ cvars_.outfitter_trust_hardcoded_whitelist.v = "0"
 check(env.IsOutfitChangeBlocked(player(1, "STEAM_0:0:75904661")), "sem a lista de fábrica trava como todos")
 check(not env.IsWhitelistedPlayer(nil), "jogador nulo não é de confiança")
 
--- GetGlobal* que devolve o padrão do tipo (false/0) para chave nunca definida:
--- no modo auto o Sherlock carregado continua travando
+-- GetGlobal* do GMod: chave nunca definida devolve o padrão passado (false/0 sem padrão)
 local saved_bool = env.GetGlobalBool
 env.GetGlobalBool = function(k, d) local v = globals[k] if v == nil then return d or false end return v end
+cvars_.outfitter_trust_hardcoded_whitelist.v = "1"
 globals.sherlockhns_state = 2
-check(env.IsOutfitChangeBlocked(hider), "auto com pr_hs_active lido como false ainda usa a trava do Sherlock")
+check(env.IsOutfitChangeBlocked(hider), "sem a opção do gamemode vale outfitter_lock_outfit (1)")
+cvars_.outfitter_lock_outfit.v = "0"
+check(not env.IsOutfitChangeBlocked(hider), "outfitter_lock_outfit 0 desliga a trava sem a opção do gamemode")
+globals.sherlockhns_lock_outfit = true
+check(env.IsOutfitChangeBlocked(hider), "opção do gamemode ligada trava mesmo com o convar em 0")
+cvars_.outfitter_lock_outfit.v = "1"
+globals.sherlockhns_lock_outfit = false
+check(not env.IsOutfitChangeBlocked(hider), "admin desligou a trava de outfit no painel")
+globals.sherlockhns_lock_skin = true
+check(env.IsSkinChangeBlocked(hider), "trava de skin independe da trava de outfit")
+globals.sherlockhns_lock_outfit = nil
 env.GetGlobalBool = saved_bool
 
--- opt-out total
-cvars_.outfitter_lock_system.v = "none"
-check(not env.IsOutfitChangeBlocked(hider), "outfitter_lock_system none desliga a trava")
-cvars_.outfitter_lock_system.v = "auto"
-cvars_.outfitter_lock_outfit.v = "0"
-check(not env.IsOutfitChangeBlocked(hider), "outfitter_lock_outfit 0 desliga a trava")
+-- sem o gamemode: estado 0 e sem times, nada trava
+globals.sherlockhns_state = nil
+env.SherlockHNS = nil
+check(not env.IsOutfitChangeBlocked(hider), "sem gamemode não trava")
 
 error("OK " .. checks .. " verificacoes", 0)

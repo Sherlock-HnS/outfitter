@@ -220,7 +220,7 @@ function PANEL:GenDesc()
 	local b = vgui.Create("DButton", self)
 	b:SetText "#outfitter_bugreport"
 	b.DoClick = function()
-		gui.OpenURL "https://github.com/Metastruct/outfitter/issues"
+		gui.OpenURL "https://discord.gg/wCdJfPbyKT" -- Discord do Sherlock HnS
 	end
 	b:DockMargin(4, 2, 4, 2)
 	self:AddItem(b)
@@ -228,7 +228,7 @@ function PANEL:GenDesc()
 	local b = vgui.Create("DButton", self)
 	b:SetText "#outfitter_getof"
 	b.DoClick = function()
-		gui.OpenURL "http://www.google.com/search?q=garrysmod+outfitter"
+		gui.OpenURL "https://github.com/Sherlock-HnS/outfitter"
 	end
 	b:DockMargin(4, 2, 4, 2)
 	self:AddItem(b)

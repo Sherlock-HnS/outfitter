@@ -163,8 +163,13 @@ function NetData(pl, k, val)
 	if val then
 		-- Troca de outfit durante a partida: fica na fila e entra quando ela acabar (ApplyQueuedOutfits).
 		-- Mesmo outfit com outra skin/bodygroup não é troca de outfit; a skin tem a própria trava.
+		-- Quem voltou ao padrão no meio da partida compara com a roupa que tirou: sem isso
+		-- "tirar e pôr outra" passava pela trava e todo mundo baixava a roupa nova na hora.
 		local cur_mdl, cur_download = pl:OutfitInfo()
-		local is_different = cur_mdl ~= nil and (cur_mdl ~= mdl or tostring(cur_download) ~= tostring(download_info))
+		if cur_mdl == nil and pl.outfitter_last_worn then
+			cur_mdl, cur_download = pl.outfitter_last_worn[1], pl.outfitter_last_worn[2]
+		end
+		local is_different = cur_mdl ~= mdl or tostring(cur_download) ~= tostring(download_info)
 		if is_different and IsOutfitChangeBlocked(pl) then
 			dbg("NetData", pl, "outfit change BLOCKED (match in progress, team", pl:Team() .. ")")
 			pl.outfitter_queued = val
@@ -190,6 +195,13 @@ function NetData(pl, k, val)
 		end
 
 		SVCooldownAccept(pl, tostring(download_info))
+	end
+
+	if val then
+		pl.outfitter_last_worn = nil
+	else
+		local old_mdl, old_download = pl:OutfitInfo()
+		if old_mdl then pl.outfitter_last_worn = { old_mdl, old_download } end
 	end
 
 	pl:OutfitSetInfo(mdl, download_info, skin, payload_bodygroups, dependency_manifest)

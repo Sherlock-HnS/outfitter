@@ -64,4 +64,13 @@ send("c")
 send(nil) -- voltar ao padrão descarta a fila
 assert(pl.outfitter_queued == nil, "envio novo substitui a fila")
 
+-- voltar ao padrão e pôr outra roupa no meio da partida também vai para a fila
+blocked = false
+assert(send("d") == true and saved.mdl == "d", "roupa antes da partida")
+blocked = true
+assert(send(nil) == true and saved.mdl == nil, "voltar ao padrão passa")
+assert(send("e") == false and pl.outfitter_queued == "e", "roupa nova depois de tirar vai para a fila")
+assert(send("d") == true and saved.mdl == "d", "a mesma roupa que tirou volta na hora")
+blocked = false
+
 error("OK fila de skin", 0)

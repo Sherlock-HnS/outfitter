@@ -284,8 +284,9 @@ local function AddCard(grid, entry)
     card:SetTooltip(CardName(entry))
 
     card.Paint = function(self, w, h)
-        local current = api.get_current()
-        local active = current and current.mdl == entry.mdl and tonumber(current.download_path) == tonumber(entry.wsid)
+        -- OutfitInfo direto: api.get_current() cria uma tabela por card a cada frame
+        local cur_mdl, cur_download = LocalPlayer():OutfitInfo()
+        local active = cur_mdl ~= nil and cur_mdl == entry.mdl and tonumber(cur_download) == tonumber(entry.wsid)
 
         Box(0, 0, w, h, self:IsHovered() and C.raised or C.surface, active and C.accent or C.border, S(6))
         if active then

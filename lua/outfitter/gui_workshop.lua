@@ -1143,15 +1143,23 @@ function PANEL:OpenQuickView(info)
 	self.quickview = quickview
 	quickview:SetSize(self.body:GetSize())
 	quickview.OnWear = function(wear_info)
-		self:Choose(wear_info.id)
+		self:Choose(wear_info.id, wear_info.title)
 	end
 	quickview:SetInfo(info)
 end
 
-function PANEL:Choose(wsid)
+function PANEL:Choose(wsid, title)
 	self:CloseQuickView()
 	self:SetVisible(false)
 	surface.PlaySound "npc/vort/claw_swing1.wav"
+
+	-- Durante a partida nada é baixado: a skin vai para o guarda-roupa e entra na fila
+	if IsOutfitChangeBlocked(LocalPlayer()) and WardrobeQueueWorkshop then
+		WardrobeQueueWorkshop(wsid, title)
+		if self.returntoui then UIOpenGUI() end
+		return
+	end
+
 	UIChoseWorkshop(tonumber(wsid), self.returntoui, true)
 end
 

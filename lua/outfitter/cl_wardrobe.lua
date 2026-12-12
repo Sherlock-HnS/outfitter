@@ -74,7 +74,8 @@ local function Skins()
         local ok, decoded = pcall(json.decode, raw)
         if ok and istable(decoded) then
             for _, entry in ipairs(decoded) do
-                if istable(entry) and entry.mdl and tonumber(entry.wsid) then
+                -- sem mdl: escolhida na Oficina durante a partida, o modelo é descoberto ao vestir
+                if istable(entry) and tonumber(entry.wsid) then
                     skins[#skins + 1] = entry
                 end
             end
@@ -167,11 +168,23 @@ local function Enqueue(value, label)
     notification.AddLegacy("[Outfitter] " .. label .. " entra quando a partida acabar.", NOTIFY_HINT, 5)
 end
 
+local function EntryLabel(entry)
+    return entry.title or (entry.mdl and MDLToUI(entry.mdl)) or ("Skin " .. tostring(entry.wsid))
+end
+
 local function WearSkin(entry)
     if IsOutfitChangeBlocked(LocalPlayer()) then
-        return Enqueue(entry, "\"" .. (entry.title or MDLToUI(entry.mdl) or "Skin") .. "\"")
+        return Enqueue(entry, "\"" .. EntryLabel(entry) .. "\"")
     end
     pending = nil
+
+    -- escolhida na Oficina durante a partida: ainda não sabemos o modelo, então passa
+    -- pelo fluxo normal da Oficina (baixa, escolhe o modelo e veste)
+    if not entry.mdl then
+        return OutfitQueue(function()
+            UIChoseWorkshop(tonumber(entry.wsid), false, true)
+        end)
+    end
 
     OutfitQueue(function()
         local pl = LocalPlayer()
@@ -224,8 +237,40 @@ timer.Create(Tag .. "_wardrobe_pending", 1, 0, function()
     if value == false then ResetSkin() else WearSkin(value) end
 end)
 
+-- Oficina durante a partida: a skin escolhida vira um card do guarda-roupa e entra na
+-- fila, sem baixar nada. Chamado pelo visualizador da Oficina (gui_workshop.lua).
+function WardrobeQueueWorkshop(wsid, title)
+    wsid = tonumber(wsid)
+    if not wsid then return false end
+
+    local entry
+    for _, e in ipairs(Skins()) do
+        if tonumber(e.wsid) == wsid then entry = e break end
+    end
+    if not entry then
+        entry = { wsid = wsid, title = title, v2 = true }
+        table.insert(Skins(), 1, entry)
+        SaveSkins()
+        if not title then FetchTitle(entry) end
+    end
+
+    Enqueue(entry, "\"" .. EntryLabel(entry) .. "\"")
+    return true
+end
+
+-- Quando a skin escolhida na Oficina é vestida, o card ganha o modelo
+hook.Add("OutfitApply", Tag .. "_wardrobe_fill", function(pl, mdl, download_info)
+    if pl ~= LocalPlayer() or not mdl or mdl == "" then return end
+    for _, e in ipairs(Skins()) do
+        if not e.mdl and tonumber(e.wsid) == tonumber(download_info) then
+            e.mdl = mdl
+            SaveSkins()
+            return
+        end
+    end
+end)
+
 local function OpenWorkshop()
-    if IsOutfitChangeBlocked(LocalPlayer()) then return end
     GUIDiscard()
     -- false: ao escolher, volta para o guarda-roupa em vez de abrir a janela antiga
     GUIWantChangeModel(nil, false)
@@ -305,7 +350,7 @@ local function FlatButton(parent, label, on_click)
 end
 
 local function CardName(entry)
-    return entry.title or MDLToUI(entry.mdl) or ("Skin " .. tostring(entry.wsid))
+    return EntryLabel(entry)
 end
 
 local function AddCard(grid, entry)
@@ -598,7 +643,7 @@ function PANEL:Think()
     self.btn_save.label = saved and "Atualizar skin salva" or "Salvar skin"
     self.btn_reset:SetEnabled(current ~= nil)
     self.wait = DownloadWait()
-    if IsValid(self.btn_new) then self.btn_new:SetEnabled(not locked and self.wait <= 0) end
+    if IsValid(self.btn_new) then self.btn_new:SetEnabled(self.wait <= 0) end
 
     if saved then
         self.lbl_name:SetText(CardName(saved))

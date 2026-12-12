@@ -228,11 +228,9 @@ end
 
 timer.Create(Tag .. "_queued", 1, 0, ApplyQueuedOutfits)
 
-net.Receive(NTagSkin, function(len, pl)
-	if not IsValid(pl) or (pl.outfitter_skin_next or 0) > CurTime() then return end
-	pl.outfitter_skin_next = CurTime() + 0.25
+local SKIN_GAP = 0.25
 
-	local n = net.ReadUInt(10)
+local function HandleSkin(pl, n)
 	local mdl, download_info, skin, bodygroups, dependency_manifest = pl:OutfitInfo()
 	dbgn(7, "setskin", pl, n, mdl and "" or "NO OUTFIT?")
 
@@ -254,6 +252,35 @@ net.Receive(NTagSkin, function(len, pl)
 		pl:OutfitSetInfo(mdl, download_info, n, bodygroups, dependency_manifest)
 		SHNetworkOutfit(pl, mdl, download_info, dependency_manifest, n, bodygroups)
 	end
+end
+
+-- Uma rajada de skins (arrastar o seletor) não pode perder a última: o que chega dentro do
+-- intervalo fica pendente e é aplicado quando ele passa.
+net.Receive(NTagSkin, function(len, pl)
+	if not IsValid(pl) then return end
+	local n = net.ReadUInt(10)
+
+	local wait = (pl.outfitter_skin_next or 0) - CurTime()
+	if wait > 0 then
+		local had_pending = pl.outfitter_skin_pending ~= nil
+		pl.outfitter_skin_pending = n
+		if not had_pending then
+			timer.Simple(wait + 0.01, function()
+				if not IsValid(pl) then return end
+				local pending = pl.outfitter_skin_pending
+				pl.outfitter_skin_pending = nil
+				if pending then
+					pl.outfitter_skin_next = CurTime() + SKIN_GAP
+					HandleSkin(pl, pending)
+				end
+			end)
+		end
+		return
+	end
+
+	pl.outfitter_skin_pending = nil
+	pl.outfitter_skin_next = CurTime() + SKIN_GAP
+	HandleSkin(pl, n)
 end)
 
 util.AddNetworkString('OFDebug')

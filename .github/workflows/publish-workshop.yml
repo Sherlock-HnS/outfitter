@@ -8,7 +8,7 @@ on:
       - 'materials/**'
       - 'resource/**'
   push:
-    branches: [main]
+    branches: [dev]
     paths:
       - 'addon.json'
       - 'lua/**'
@@ -138,8 +138,8 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
-            echo 'A publicação só pode ser executada a partir da branch main.'
+          if [[ "$GITHUB_REF" != "refs/heads/dev" ]]; then
+            echo 'A publicação só pode ser executada a partir da branch dev.'
             exit 1
           fi
 
@@ -156,7 +156,7 @@ jobs:
           fi
 
       - name: Conferir acesso da conta Steam
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && vars.WORKSHOP_ID != ''))
+        if: github.ref == 'refs/heads/dev' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && vars.WORKSHOP_ID != ''))
         env:
           USER_SET: ${{ secrets.STEAM_USER != '' }}
           PASS_SET: ${{ secrets.STEAM_PASS != '' }}
@@ -173,7 +173,7 @@ jobs:
 
       - name: Publicar Outfitter HnS
         id: publish
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && vars.WORKSHOP_ID != ''))
+        if: github.ref == 'refs/heads/dev' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && vars.WORKSHOP_ID != ''))
         uses: linventif/gmod-workshop-cicd@923dae0a327040b2f01cf6876cbecbbb97462bdf
         with:
           steam_user: ${{ secrets.STEAM_USER }}

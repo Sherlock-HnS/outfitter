@@ -652,6 +652,7 @@ end
 
 -- O SetModel do cliente zera a skin e os bodygroups. O servidor só reenvia esses valores
 -- quando eles mudam, então depois de cada SetModel eles voltam daqui (do payload do outfit).
+local bodygroup_lists = {}
 function ApplyAppearance(pl)
 	local skin = pl.outfitter_skin
 	if skin then
@@ -663,7 +664,15 @@ function ApplyAppearance(pl)
 	-- Os outros jogadores recebem pelo payload e os aplicamos por nome, só se mudou.
 	local saved = pl.outfitter_bodygroups
 	if saved and pl ~= LocalPlayer() and next(saved) then
-		for _, group in next, pl:GetBodyGroups() do
+		-- GetBodyGroups cria uma tabela nova a cada chamada e isto roda 4x/s por jogador: guarda por modelo
+		local mdl = pl:GetModel()
+		local groups = bodygroup_lists[mdl]
+		if not groups then
+			groups = pl:GetBodyGroups()
+			-- modelo ainda não carregado devolve lista vazia: só guarda quando tem grupos
+			if mdl and mdl ~= "" and next(groups) then bodygroup_lists[mdl] = groups end
+		end
+		for _, group in next, groups do
 			local want = saved[group.name]
 			if want and want >= 0 and want < group.num and pl:GetBodygroup(group.id) ~= want then
 				pl:SetBodygroup(group.id, want)

@@ -35,7 +35,7 @@ Servidor: `outfitter_lock_system` (`auto`/`sherlock`/`pillroulette`/`none`), `ou
 
 O repositório já traz as dependências (`lua/includes/modules`, `lua/gurl`), então a pasta é o addon: não precisa de `npm`.
 
-- Branch de publicação: **`main`**. O workflow [`publish-workshop.yml`](.github/workflows/publish-workshop.yml) valida o pacote em todo PR e publica no Workshop a partir da `main`.
+- Branch de publicação: **`dev`** (a padrão). O workflow [`publish-workshop.yml`](.github/workflows/publish-workshop.yml) valida o pacote em todo PR e publica no Workshop a partir da `dev`.
 - Variável do repositório `WORKSHOP_ID` = ID do item (a primeira vez, rode o workflow à mão marcando `create_new`).
 - Segredos: `STEAM_USER`, `STEAM_PASS`, `STEAM_SHARED_SECRET`.
 - Não monte este addon junto do Outfitter original (882463775): usam os mesmos arquivos e nomes de rede. O addon avisa no console se os dois estiverem ativos.
@@ -54,9 +54,8 @@ Os testes rodam o código real do addon com uma API do GMod simulada. **Não sub
 
 | Branch | Para quê |
 |---|---|
-| `main` | Versão publicada do Outfitter HnS. **Ainda não existe**: crie-a a partir de `claude/kind-hypatia-hq9bn7` depois da revisão (e, se quiser, troque a branch padrão do repositório de `dev` para `main`). |
-| `dev` | Espelho do `dev` do Metastruct/outfitter, para puxar novidades do original (`git merge upstream/dev`). |
-| `claude/*`, `feat/*`, `fix/*` | Trabalho em andamento; entram na `main` por PR. |
+| `dev` | Versão publicada do Outfitter HnS (padrão). Para puxar novidades do original: `git merge upstream/dev` (remoto `https://github.com/Metastruct/outfitter`). |
+| `claude/*`, `feat/*`, `fix/*` | Trabalho em andamento; entram na `dev` por PR. |
 
 ## Licença e créditos
 

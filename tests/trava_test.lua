@@ -91,6 +91,20 @@ check(env.IsSkinChangeBlocked(hider), "trava de skin independe da trava de outfi
 globals.sherlockhns_lock_outfit = nil
 env.GetGlobalBool = saved_bool
 
+-- gamemode com IsBetweenMatches: só espera (0) e intervalo (7) liberam a troca de outfit
+env.SherlockHNS = { IsLive = function(st) return st == 2 or st == 5 end,
+    IsBetweenMatches = function(st) return st == 0 or st == 7 end }
+for _, st in ipairs { 1, 2, 3, 5, 6 } do
+    globals.sherlockhns_state = st
+    check(env.IsOutfitChangeBlocked(hider), "estado " .. st .. " (fora do intervalo) trava o outfit")
+end
+for _, st in ipairs { 0, 7 } do
+    globals.sherlockhns_state = st
+    check(not env.IsOutfitChangeBlocked(hider), "estado " .. st .. " (entre partidas) libera o outfit")
+end
+globals.sherlockhns_state = 1
+check(not env.IsSkinChangeBlocked(hider), "preparação não trava a skin (só rodada e LMS)")
+
 -- sem o gamemode: estado 0 e sem times, nada trava
 globals.sherlockhns_state = nil
 env.SherlockHNS = nil

@@ -124,6 +124,10 @@ function IsOutfitChangeBlocked(pl)
 	if mode == "sherlock" then return SH_Available() and SH_IsBlocked(pl) or false end
 	if mode == "pillroulette" then return PR_Available() and PR_IsBlocked(pl) or false end
 
+	-- Com o gamemode do Sherlock carregado ele decide. Sem isso, um GetGlobalBool que
+	-- devolve false (e não nil) para chave nunca definida faria PR_Available() valer
+	-- sempre e a trava do Sherlock nunca seria consultada.
+	if rawget(_G, "SherlockHNS") and SH_Available() then return SH_IsBlocked(pl) end
 	if PR_Available() then return PR_IsBlocked(pl) end
 	if SH_Available() then return SH_IsBlocked(pl) end
 	return false

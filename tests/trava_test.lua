@@ -72,6 +72,14 @@ cvars_.outfitter_trust_hardcoded_whitelist.v = "0"
 check(env.IsOutfitChangeBlocked(player(1, "STEAM_0:0:75904661")), "sem a lista de fábrica trava como todos")
 check(not env.IsWhitelistedPlayer(nil), "jogador nulo não é de confiança")
 
+-- GetGlobal* que devolve o padrão do tipo (false/0) para chave nunca definida:
+-- no modo auto o Sherlock carregado continua travando
+local saved_bool = env.GetGlobalBool
+env.GetGlobalBool = function(k, d) local v = globals[k] if v == nil then return d or false end return v end
+globals.sherlockhns_state = 2
+check(env.IsOutfitChangeBlocked(hider), "auto com pr_hs_active lido como false ainda usa a trava do Sherlock")
+env.GetGlobalBool = saved_bool
+
 -- opt-out total
 cvars_.outfitter_lock_system.v = "none"
 check(not env.IsOutfitChangeBlocked(hider), "outfitter_lock_system none desliga a trava")

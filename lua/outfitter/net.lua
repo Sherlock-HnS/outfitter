@@ -40,6 +40,12 @@ function SHNetworkOutfit(pl, mdl, download_info, dependency_manifest, skin, body
 
 	if CLIENT and pl == LocalPlayer() then
 		MarkSent(encoded)
+		-- Diagnóstico: quem tirou a roupa do jogador. Sai sempre no console (não só com
+		-- outfitter_dbg), porque um "sem outfit" no meio da partida some a roupa para os outros.
+		if not encoded then
+			MsgC(Color(255, 160, 80), "[Outfitter] enviando \"sem outfit\" ao servidor\n")
+			MsgN(debug.traceback("", 2))
+		end
 	end
 
 	pl:SetNetData(NTag, encoded)

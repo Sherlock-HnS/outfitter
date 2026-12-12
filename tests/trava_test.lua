@@ -43,7 +43,8 @@ check(not env.IsOutfitChangeBlocked(hider), "fora da partida troca livre")
 for _, state in ipairs { 2, 4 } do
     globals.sherlockhns_state = state
     check(env.IsOutfitChangeBlocked(hider), "estado " .. state .. " trava quem joga")
-    check(not env.IsOutfitChangeBlocked(spec), "espectador troca livre no estado " .. state)
+    check(env.IsOutfitChangeBlocked(spec), "espectador também trava no estado " .. state .. " (todos baixariam a roupa dele)")
+    check(not env.IsSkinChangeBlocked(spec), "espectador troca a skin livre no estado " .. state)
 end
 globals.sherlockhns_state = 3
 check(not env.IsOutfitChangeBlocked(hider), "estado que o gamemode não considera ao vivo não trava")

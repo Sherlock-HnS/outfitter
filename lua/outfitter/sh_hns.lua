@@ -95,10 +95,13 @@ local function PlaysLiveMatch(pl)
 	return team ~= nil and (team == TEAM_HIDERS or team == TEAM_KILLERS)
 end
 
--- true = o servidor vai recusar (ou enfileirar) a troca de outfit deste jogador agora
+-- true = o servidor vai recusar (ou enfileirar) a troca de outfit deste jogador agora.
+-- Vale para todo mundo com a partida no ar, inclusive espectador e quem está no menu:
+-- a trava existe para os clientes não baixarem roupa nova no meio da partida, e a
+-- roupa de um espectador também é baixada por todos.
 function IsOutfitChangeBlocked(pl)
 	if not IsValid(pl) or IsWhitelistedPlayer(pl) then return false end
-	return ShouldBlockOutfit() and PlaysLiveMatch(pl)
+	return ShouldBlockOutfit() and IsLive()
 end
 
 -- Skin/bodygroup do mesmo outfit durante a partida: travado quando o gamemode pede

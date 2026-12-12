@@ -9,6 +9,22 @@ module(Tag, package.seeall)
 _M._load_info_history = _M._load_info_history or {}
 local _load_info_history = _M._load_info_history
 
+-- Histórico de carregamento: mantém só as 512 entradas mais recentes (limpeza a cada 5 min).
+local LOAD_HISTORY_MAX = 512
+timer.Create("outfitter_trim_history", 300, 0, function()
+	local hist = _M._load_info_history
+	if not hist or table.Count(hist) <= LOAD_HISTORY_MAX then return end
+
+	local keys = {}
+	for k in pairs(hist) do keys[#keys + 1] = k end
+	table.sort(keys, function(a, b)
+		return (hist[a].time or 0) < (hist[b].time or 0)
+	end)
+	for i = 1, #keys - LOAD_HISTORY_MAX do
+		hist[keys[i]] = nil
+	end
+end)
+
 local SAVE = true --TODO: make save after end of debugging
 
 --- Localized phrase for `key` (leading '#' optional), formatted with any extra args.
@@ -1557,9 +1573,45 @@ function MDLToUI(s)
 end
 
 require 'gmaparse'
-local cache = {}
+
+-- Cache limitado (LRU): a lista de arquivos de cada GMA já checado. Com a skin de todos visível
+-- para todos o número de GMAs cresce com a sessão; sem teto, a memória só aumenta.
+local MOUNT_CACHE_MAX = 96
+local function MakeLRU(max)
+	local data, stamp, n, tick = {}, {}, 0, 0
+	local lru = {}
+	function lru.get(k)
+		local v = data[k]
+		if v == nil then return nil end
+		tick = tick + 1
+		stamp[k] = tick
+		return v
+	end
+	function lru.has(k) return data[k] ~= nil end
+	function lru.set(k, v)
+		if v == nil then return lru.remove(k) end
+		if data[k] == nil then n = n + 1 end
+		tick = tick + 1
+		data[k], stamp[k] = v, tick
+		if n > max then
+			local oldest, oldest_t
+			for key, t in pairs(stamp) do
+				if key ~= k and (not oldest_t or t < oldest_t) then oldest, oldest_t = key, t end
+			end
+			if oldest ~= nil then lru.remove(oldest) end
+		end
+	end
+	function lru.remove(k)
+		if data[k] ~= nil then n = n - 1 end
+		data[k], stamp[k] = nil, nil
+	end
+	return lru
+end
+_M.MakeLRU = MakeLRU
+
+local cache = MakeLRU(MOUNT_CACHE_MAX)
 function AlreadyMounted(fpath, fd)
-	local cached = cache[fpath]
+	local cached = cache.get(fpath)
 	if cached ~= nil then return cached end
 
 	if not fpath then return nil, 'no filepath' end
@@ -1606,7 +1658,7 @@ function AlreadyMounted(fpath, fd)
 			return false, path
 		end
 	end
-	cache[fpath] = paths or true --  we had to check all the files in the gma, let's not check them again
+	cache.set(fpath, paths or true) --  we had to check all the files in the gma, let's not check them again
 	return paths or true
 end
 
@@ -1669,9 +1721,9 @@ function MountGMA(fpath, opt)
 	dbg("Running game.MountGMA", fpath)
 	local files, err = game_MountGMA(fpath, opt)
 	dbg("Finished game.MountGMA:", istable(files) and table.Count(files) or files, err)
-	if cache[fpath] ~= nil then
+	if cache.has(fpath) then
 		dbg("Stuffing AlreadyMounted cache with", fpath, files, err)
-		cache[fpath] = files or err
+		cache.set(fpath, files or err)
 	end
 	return files, err
 end

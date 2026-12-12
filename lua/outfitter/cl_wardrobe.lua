@@ -149,7 +149,7 @@ local function SaveCurrentSkin()
     SaveSkins()
     FetchTitle(entry)
     RememberForNextJoin(entry)
-    GUIBroadcastMyOutfit()
+    UIBroadcastMyOutfit()
 
     notification.AddLegacy("Skin salva no guarda-roupa!", NOTIFY_GENERIC, 3)
 end

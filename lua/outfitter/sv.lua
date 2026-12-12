@@ -15,10 +15,18 @@ function RateLimitMessage(pl, rem)
 	pl:ChatPrint(msg)
 end
 
-local ent
+local precache_ent
+local precached, precached_n = {}, 0
 function PrecacheModel(mdl)
 	local loaded = util.IsModelLoaded(mdl)
 	if loaded then return end
+
+	-- cada modelo diferente entra uma vez só, e a lista tem teto
+	if not precached[mdl] then
+		if precached_n >= 1024 then return end
+		precached[mdl] = true
+		precached_n = precached_n + 1
+	end
 
 	dbg("ADDING TO LIST", ('%q'):format(mdl))
 
@@ -27,16 +35,16 @@ function PrecacheModel(mdl)
 		return
 	end
 
-	if not ent or not ent:IsValid() then
-		ent = ents.Create 'base_entity'
-		if not ent or not ent:IsValid() then return end
+	if not precache_ent or not precache_ent:IsValid() then
+		precache_ent = ents.Create 'base_entity'
+		if not precache_ent or not precache_ent:IsValid() then return end
 
-		ent:SetNoDraw(true)
-		ent:Spawn()
-		ent:SetNoDraw(true)
+		precache_ent:SetNoDraw(true)
+		precache_ent:Spawn()
+		precache_ent:SetNoDraw(true)
 	end
 
-	ent:SetModel(mdl)
+	precache_ent:SetModel(mdl)
 end
 
 local m1 = "models/player/kleiner.mdl"
@@ -128,63 +136,124 @@ function NetData(pl, k, val)
 		return false
 	end
 
-	local mdl, download_info, dependency_manifest
+	pl.outfitter_queued = nil -- um envio novo substitui o que estava na fila
+
+	local mdl, download_info, dependency_manifest, payload_skin, payload_bodygroups
 	if val then
 		if #val > 2048 * 2 or #val == 0 then
 			dbg("NetData", "badval", #val, pl)
 			return false
 		end
 
-		mdl, download_info, dependency_manifest = DecodeOutfitterPayload(val)
+		mdl, download_info, dependency_manifest, payload_skin, payload_bodygroups = DecodeOutfitterPayload(val)
+		if not mdl then
+			dbg("NetData", pl, "undecodable payload", tostring(val):sub(1, 256))
+			return false
+		end
+
+		local sanity = SanityCheckNData(mdl, download_info, dependency_manifest)
+		if sanity ~= nil then
+			dbg("NetData", pl, "sanity check fail", tostring(val):sub(1, 256))
+			return sanity
+		end
 	end
 
-	local ret = hook.Run("CanOutfit", pl, mdl, download_info)
-	if ret == false then return false end
+	if hook.Run("CanOutfit", pl, mdl, download_info) == false then return false end
 
-	pl:OutfitSetInfo(mdl, download_info, pl.outfitter_skin, nil, dependency_manifest)
+	if val then
+		-- Troca de outfit durante a partida: fica na fila e entra quando ela acabar (ApplyQueuedOutfits).
+		-- Mesmo outfit com outra skin/bodygroup não é troca de outfit; a skin tem a própria trava.
+		local cur_mdl, cur_download = pl:OutfitInfo()
+		local is_different = cur_mdl ~= nil and (cur_mdl ~= mdl or tostring(cur_download) ~= tostring(download_info))
+		if is_different and IsOutfitChangeBlocked(pl) then
+			dbg("NetData", pl, "outfit change BLOCKED (match in progress, team", pl:Team() .. ")")
+			pl.outfitter_queued = val
+			pl:ChatPrint("[Outfitter] Partida em andamento: sua nova skin será aplicada quando ela acabar.")
+			return false
+		end
+	end
 
-	dbg("NetData", pl, "outfit", mdl, download_info, DependencyManifestID(dependency_manifest))
+	local skin = payload_skin or pl.outfitter_skin or 0
+	if val and skin ~= (pl.outfitter_skin or 0) and IsSkinChangeBlocked(pl) then
+		skin = pl.outfitter_skin or 0
+	end
+
+	if val then
+		-- uma troca de addon a cada outfitter_change_cooldown segundos (sh_cooldown.lua)
+		if not SVCooldownCheck(pl, tostring(download_info)) then return false end
+
+		local should, remaining = pl:NetDataShouldLimit(NTag, util.IsModelLoaded(mdl) and 3 or 14)
+		if should then
+			RateLimitMessage(pl, math.abs(remaining))
+			dbg("NetData", pl, "ratelimiting", string.NiceTime(math.ceil(math.abs(remaining))))
+			return false
+		end
+
+		SVCooldownAccept(pl, tostring(download_info))
+	end
+
+	pl:OutfitSetInfo(mdl, download_info, skin, payload_bodygroups, dependency_manifest)
+
+	dbg("NetData", pl, "outfit", mdl, download_info, DependencyManifestID(dependency_manifest), "skin", skin)
 
 	if not val then return true end
 
-	local ret = SanityCheckNData(mdl, download_info, dependency_manifest)
-
-	if ret ~= nil then
-		dbg("NetData", pl, "sanity check fail", tostring(val):sub(1, 256))
-		return ret
+	if hook.Run("OutfitterCanSkin", pl) ~= false then
+		dbgn(8, "setskin", pl, skin)
+		pl:SetSkin(skin)
 	end
 
-	assert(mdl)
-
-	local should, remaining = pl:NetDataShouldLimit(NTag, util.IsModelLoaded(mdl) and 3 or 14)
-
-	if should then
-		RateLimitMessage(pl, math.abs(remaining))
-		dbg("NetData", pl, "ratelimiting", string.NiceTime(math.ceil(math.abs(remaining))))
-		return -- TODO
-	end
-
-	if pl.outfitter_skin then
-		--TODO: should this be moved?
-		if hook.Run("OutfitterCanSkin", pl) ~= false then
-			dbgn(8,"experimental setskin",pl,pl.outfitter_skin)
-			pl:SetSkin(pl.outfitter_skin)
-		end
-	end
 	PrecacheModel(mdl)
 	-- CyclePlayerModel(pl) -- it needs to happen after networking
+
+	-- o payload replicado leva a skin já validada (a trava pode ter mantido a anterior)
+	if skin ~= payload_skin then
+		return true, EncodeOutfitterPayload(mdl, download_info, dependency_manifest, skin, payload_bodygroups)
+	end
 
 	return true
 end
 
+-- Fila da troca bloqueada: passa por NetData de novo (cooldown, sanidade) e só então replica.
+function ApplyQueuedOutfits()
+	for _, pl in player.Iterator() do
+		local val = pl.outfitter_queued
+		if val and not IsOutfitChangeBlocked(pl) then
+			pl.outfitter_queued = nil
+			local ok, override = NetData(pl, NTag, val)
+			if ok == true then pl:SetNetData(NTag, override or val) end
+		end
+	end
+end
+
+timer.Create(Tag .. "_queued", 1, 0, ApplyQueuedOutfits)
+
 net.Receive(NTagSkin, function(len, pl)
+	if not IsValid(pl) or (pl.outfitter_skin_next or 0) > CurTime() then return end
+	pl.outfitter_skin_next = CurTime() + 0.25
+
 	local n = net.ReadUInt(10)
-	local has_outfit = pl:OutfitInfo()
-	dbgn(7, "setskin", pl, n, has_outfit and "" or "NO OUTFIT?")
+	local mdl, download_info, skin, bodygroups, dependency_manifest = pl:OutfitInfo()
+	dbgn(7, "setskin", pl, n, mdl and "" or "NO OUTFIT?")
+
+	if mdl and n ~= (skin or 0) and IsSkinChangeBlocked(pl) then
+		dbg("setskin", pl, "BLOCKED (match in progress, team", pl:Team() .. ")")
+		pl:ChatPrint("[Outfitter] Você não pode trocar de skin durante a partida.")
+		return
+	end
+
+	if hook.Run("OutfitterCanSkin", pl, n, mdl ~= nil) == false then return end
+
 	pl.outfitter_skin = n
-	if hook.Run("OutfitterCanSkin", pl, n, has_outfit) == false then return end
-	if not has_outfit then return end
+	if not mdl then return end -- sem outfit enviado ainda: a skin fica guardada para o próximo envio
+
 	pl:SetSkin(n)
+
+	-- todos recebem a skin nova pelo payload (também quem entra depois)
+	if n ~= (skin or 0) then
+		pl:OutfitSetInfo(mdl, download_info, n, bodygroups, dependency_manifest)
+		SHNetworkOutfit(pl, mdl, download_info, dependency_manifest, n, bodygroups)
+	end
 end)
 
 util.AddNetworkString('OFDebug')
@@ -230,6 +299,83 @@ if not game.IsDedicated() and not game.SinglePlayer() then
 		end
 	end)
 end
+
+-- ============================================================
+-- Ragdoll de morte criado por pill/addon (prop_ragdoll no servidor).
+--
+-- A roupa do Outfitter só existe nos clientes: no servidor o player tem o
+-- modelo do gamemode. Pills que matam e criam o próprio corpo
+-- (ents.Create("prop_ragdoll") + victim:GetModel()) geravam um corpo com o
+-- modelo padrão: o player "perdia a skin" ao ser morto pela pill. O ragdoll
+-- nativo (hl2mp_ragdoll) já era coberto pelo cliente (OnDeathRagdollCreated).
+--
+-- Aqui o servidor descobre de quem é o corpo e grava em RagdollOwnerNWVar;
+-- o cliente desenha a roupa por cima (cl_util.lua). Addons podem marcar o
+-- dono direto com outfitter.SetRagdollOwner(rag, ply).
+-- ============================================================
+local RAG_MAX_DIST_SQR = 300 * 300
+
+function SetRagdollOwner(rag, pl)
+	if not (IsValid(rag) and IsValid(pl) and pl:IsPlayer()) then return false end
+	rag:SetNW2Entity(RagdollOwnerNWVar, pl)
+	return true
+end
+
+-- Quem pode ser o dono: tem roupa, o modelo do servidor é o do corpo e não
+-- está numa pill (o killer que segura/mata a vítima também fica perto dela).
+local function Eligible(pl, mdl)
+	if not (IsValid(pl) and pl:IsPlayer() and pl:OutfitInfo()) then return false end
+	if (pl:GetModel() or ""):lower() ~= mdl then return false end
+	local pills = rawget(_G, "pk_pills")
+	if pills and pills.getMappedEnt and IsValid(pills.getMappedEnt(pl)) then return false end
+	return true
+end
+
+-- Vivo pesa como se estivesse mais longe: na dúvida, o corpo é de quem morreu.
+local ALIVE_PENALTY_SQR = 150 * 150
+
+local function Score(pl, pos)
+	return pl:GetPos():DistToSqr(pos) + (pl:Alive() and ALIVE_PENALTY_SQR or 0)
+end
+
+local function FindRagdollOwner(rag)
+	local mdl = (rag:GetModel() or ""):lower()
+	if mdl == "" then return nil end
+	local pos = rag:GetPos()
+
+	-- Pills que já guardam a vítima numa NWVar (Captain Clark, Stalker...)
+	local ok, vars = pcall(rag.GetNWVarTable, rag)
+	if ok and istable(vars) then
+		local best, bestS
+		for _, v in pairs(vars) do
+			if isentity(v) and Eligible(v, mdl) then
+				local sc = Score(v, pos)
+				if not bestS or sc < bestS then best, bestS = v, sc end
+			end
+		end
+		if best then return best end
+	end
+
+	local best, bestS = nil, RAG_MAX_DIST_SQR + ALIVE_PENALTY_SQR
+	for _, pl in player.Iterator() do
+		if Eligible(pl, mdl) then
+			local sc = Score(pl, pos)
+			if sc <= bestS then best, bestS = pl, sc end
+		end
+	end
+	return best
+end
+
+hook.Add("OnEntityCreated", Tag .. "_ragdoll_owner", function(ent)
+	if not IsValid(ent) or ent:GetClass() ~= "prop_ragdoll" then return end
+
+	-- o addon ainda vai chamar SetModel/SetPos depois do ents.Create
+	timer.Simple(0, function()
+		if not IsValid(ent) or IsValid(ent:GetNW2Entity(RagdollOwnerNWVar)) then return end
+		local owner = FindRagdollOwner(ent)
+		if owner then SetRagdollOwner(ent, owner) end
+	end)
+end)
 
 CreateConVar("_outfitter_version", "0.13.20260801", FCVAR_NOTIFY)
 

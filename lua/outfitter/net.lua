@@ -22,17 +22,20 @@ local function WasSentRecently(encoded)
 	return t and RealTime() - t < SENT_TTL
 end
 
-function SHNetworkOutfit(pl, mdl, download_info, dependency_manifest)
-	--assert(not download_info or tonumber(download_info),('NetworkOutfit INVALID: mdl=%q download_info=%q'):format(tostring(mdl),tostring(download_info)))
-
+-- Payload: [model, download, dependency manifest, skin, bodygroups].
+-- Com mdl nil o payload vai vazio e limpa o outfit de quem recebe.
+function SHNetworkOutfit(pl, mdl, download_info, dependency_manifest, skin, bodygroups)
 	if not mdl then
 		mdl = nil
 		download_info = nil
 		dependency_manifest = nil
+		skin = nil
+		bodygroups = nil
 	end
 
-	local encoded, err = mdl and EncodeOutfitterPayload(mdl, download_info, dependency_manifest)
-	dbg("NetworkOutfit", pl, mdl, download_info, DependencyManifestID(dependency_manifest), ('%q'):format(tostring(encoded)), err)
+	local encoded, err = mdl and EncodeOutfitterPayload(mdl, download_info, dependency_manifest, skin, bodygroups)
+	dbg("NetworkOutfit", pl, mdl, download_info, DependencyManifestID(dependency_manifest), "skin", skin,
+		('%q'):format(tostring(encoded)), err)
 	if not encoded then encoded = nil end
 
 	if CLIENT and pl == LocalPlayer() then
@@ -74,7 +77,7 @@ local outfitter_dbg_test_noserver = CLIENT and CreateClientConVar("outfitter_dbg
 
 -- The server (or an addon on it) changed the outfit networked for the local player.
 -- Our own outfit is normally chosen client-side, so only adopt what we did not send.
-local function OnServerSetMyOutfit(me, new, mdl, download_info, dependency_manifest)
+local function OnServerSetMyOutfit(me, new, mdl, download_info, dependency_manifest, skin, bodygroups)
 	if WasSentRecently(new) then
 		dbgn(2, "OnPlayerVisible", "LocalPlayer", "own outfit echoed back")
 		return
@@ -88,13 +91,13 @@ local function OnServerSetMyOutfit(me, new, mdl, download_info, dependency_manif
 		return
 	end
 
-	if hook.Run("OutfitterFromServer", me, mdl, download_info, dependency_manifest) == false then
+	if hook.Run("OutfitterFromServer", me, mdl, download_info, dependency_manifest, skin, bodygroups) == false then
 		dbg("OnPlayerVisible", "SKIP", "LocalPlayer", "OutfitterFromServer hook")
 		return
 	end
 
 	dbg("OnPlayerVisible", "LocalPlayer", "wearing outfit set by server:", mdl or "unset", download_info)
-	OnChangeOutfit(me, mdl, download_info, nil, nil, dependency_manifest)
+	OnChangeOutfit(me, mdl, download_info, skin, bodygroups, dependency_manifest)
 end
 
 -- Repeatedly called on all visible players and sometimes invisible players due to dormant player state updates
@@ -110,45 +113,23 @@ function OnPlayerVisible(pl, initial_sendings)
 	pl.outfitter_nvar_burst = initial_sendings
 
 	local me = LocalPlayer()
-	if pl == me then
-		timer.Simple(1, function()
-			--CyclePlayerModel(pl)
-		end)
+
+	-- o próprio jogador não passa por aqui: o modelo dele é reforçado a cada tick (cl_util.lua)
+	if pl ~= me and new and IsHighPerf() then
+		dbgn(2, "OnPlayerVisible", "high perf blocking")
+		return
 	end
 
-	-- local player is special snowflake due to engine
-	if pl ~= me and new then
-		if not IsEnabled() then
-			pl.outfitter_nvar = nil
-			dbgn(2, "OnPlayerVisible", "IsEnabled", pl)
-			return
-		end
-
-		if VisibleFilter(me, pl) then
-			dbgn(2, "OnPlayerVisible", "VisibleFiltering", pl)
-			return
-		end
-
-		if IsHighPerf() then
-			dbgn(2, "OnPlayerVisible", "high perf blocking")
-			return
-		end
-	end
-
-	--if old == true then return end
-
-	local mdl, download_info, dependency_manifest
+	local mdl, download_info, dependency_manifest, skin, bodygroups
 	if new then
-		mdl, download_info, dependency_manifest = DecodeOutfitterPayload(new)
-
-		local ret = hook.Run("CanOutfit", pl, mdl, download_info)
-		if ret == false then return end
-		if ret ~= true then
-			if not IsFriendly(pl) then
-				dbgn(3, "OnPlayerVisible", "unfriendly", pl)
-				return
-			end
+		mdl, download_info, dependency_manifest, skin, bodygroups = DecodeOutfitterPayload(new)
+		if not mdl then
+			dbge("OnPlayerVisible", "DecodeOutfitterPayload failed", pl, download_info)
+			pl.outfitter_nvar = nil
+			return
 		end
+
+		if hook.Run("CanOutfit", pl, mdl, download_info) == false then return end
 	end
 
 	pl.outfitter_nvar = new
@@ -158,10 +139,10 @@ function OnPlayerVisible(pl, initial_sendings)
 	dbgn(2, "OnPlayerVisible", pl == me and "SKIP" or pl, mdl or "UNSET?", download_info)
 
 	if pl == me then
-		return OnServerSetMyOutfit(me, new, mdl, download_info, dependency_manifest)
+		return OnServerSetMyOutfit(me, new, mdl, download_info, dependency_manifest, skin, bodygroups)
 	end
 
-	OnChangeOutfit(pl, mdl, download_info, nil, nil, dependency_manifest)
+	OnChangeOutfit(pl, mdl, download_info, skin, bodygroups, dependency_manifest)
 end
 
 hook.Add("NetworkEntityCreated", Tag, function(ent)
@@ -173,6 +154,9 @@ hook.Add("NetworkEntityCreated", Tag, function(ent)
 			OnDeathRagdollCreated(ent, owner)
 			return
 		end
+	elseif ent:GetClass() == "prop_ragdoll" then
+		-- corpo criado por pill/addon no servidor (ver sv.lua)
+		WatchServerRagdoll(ent)
 	end
 end)
 
@@ -193,12 +177,16 @@ function NetworkOutfit(...)
 end
 
 function RequestSkin(n)
+	n = math.max(0, tonumber(n) or 0)
+	local me = LocalPlayer()
+
 	--TODO: don't overwrite client's preferences
-	RunConsoleCommand("cl_playerskin", tostring(n or 0))
-	LocalPlayer():SetSkin(n or 0)
+	RunConsoleCommand("cl_playerskin", tostring(n))
+	me.outfitter_skin = n -- ApplyAppearance usa este valor depois de cada SetModel
+	me:SetSkin(n)
 
 	net.Start(NTagSkin)
-	net.WriteUInt(n or 0, 10)
+	net.WriteUInt(n, 10)
 	net.SendToServer()
 end
 

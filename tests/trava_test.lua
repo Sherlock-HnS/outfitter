@@ -1,0 +1,82 @@
+-- Trava de troca durante a partida e lista de confiança (sh_hns.lua). FILES é preenchido pelo runner.
+local checks = 0
+local function check(value, what)
+    checks = checks + 1
+    if not value then error("FALHOU: " .. what, 2) end
+end
+
+local cvars_ = {}
+local function cvar(name, default)
+    local c = { v = default }
+    function c:GetBool() return self.v ~= "0" and self.v ~= "" end
+    function c:GetString() return self.v end
+    cvars_[name] = c
+    return c
+end
+
+local globals = { sherlockhns_state = 0, sherlockhns_lock_skin = true }
+local env = setmetatable({}, { __index = _G })
+env._G = env
+env.module = function() end
+env.CreateConVar = function(name, default) return cvar(name, default) end
+env.cvars = { AddChangeCallback = function() end }
+env.FCVAR_ARCHIVE, env.FCVAR_NOTIFY, env.FCVAR_REPLICATED = 1, 2, 4
+env.TEAM_SPECTATOR, env.TEAM_HIDERS, env.TEAM_KILLERS = 1002, 1, 2
+env.IsValid = function(x) return x ~= nil end
+env.GetGlobalInt = function(k, d) local v = globals[k] if v == nil then return d end return v end
+env.GetGlobalBool = function(k, d) local v = globals[k] if v == nil then return d end return v end
+env.SherlockHNS = { IsLive = function(state) return state == 2 or state == 4 end } -- 4 = intervalo que o gamemode considera "no ar"
+
+setfenv(FILES["lua/outfitter/sh_hns.lua"], env)
+FILES["lua/outfitter/sh_hns.lua"]()
+
+local function player(team, steamid)
+    return { Team = function() return team end, SteamID = function() return steamid or "STEAM_0:0:1" end, IsPlayer = function() return true end }
+end
+local hider, spec = player(1), player(1002)
+
+-- sem partida: nada trava
+globals.sherlockhns_state = 0
+check(not env.IsOutfitChangeBlocked(hider), "fora da partida troca livre")
+
+-- partida: usa o helper do gamemode, inclusive estados novos
+for _, state in ipairs { 2, 4 } do
+    globals.sherlockhns_state = state
+    check(env.IsOutfitChangeBlocked(hider), "estado " .. state .. " trava quem joga")
+    check(not env.IsOutfitChangeBlocked(spec), "espectador troca livre no estado " .. state)
+end
+globals.sherlockhns_state = 3
+check(not env.IsOutfitChangeBlocked(hider), "estado que o gamemode não considera ao vivo não trava")
+
+-- gamemode antigo, sem SherlockHNS.IsLive: só ACTIVE (2) e LMS (5) travam
+env.SherlockHNS = nil
+globals.sherlockhns_state = 5
+check(env.IsOutfitChangeBlocked(hider), "LMS trava sem o helper")
+globals.sherlockhns_state = 4
+check(not env.IsOutfitChangeBlocked(hider), "estado desconhecido não trava sem o helper")
+env.SherlockHNS = { IsLive = function(state) return state == 2 end }
+
+-- skin do mesmo outfit
+globals.sherlockhns_state = 2
+check(env.IsSkinChangeBlocked(hider), "skin trava com a partida")
+globals.sherlockhns_lock_skin = false
+check(not env.IsSkinChangeBlocked(hider), "admin liberou a skin na partida")
+cvars_.outfitter_allow_midgame_skin.v = "0"
+check(env.IsSkinChangeBlocked(hider), "sem troca no meio da partida a skin trava de novo")
+cvars_.outfitter_allow_midgame_skin.v = "1"
+check(env.IsOutfitChangeBlocked(hider), "liberar a skin não libera o outfit")
+
+-- lista de confiança
+check(not env.IsOutfitChangeBlocked(player(1, "STEAM_0:0:75904661")), "equipe de fábrica não trava")
+cvars_.outfitter_trust_hardcoded_whitelist.v = "0"
+check(env.IsOutfitChangeBlocked(player(1, "STEAM_0:0:75904661")), "sem a lista de fábrica trava como todos")
+check(not env.IsWhitelistedPlayer(nil), "jogador nulo não é de confiança")
+
+-- opt-out total
+cvars_.outfitter_lock_system.v = "none"
+check(not env.IsOutfitChangeBlocked(hider), "outfitter_lock_system none desliga a trava")
+cvars_.outfitter_lock_system.v = "auto"
+cvars_.outfitter_lock_outfit.v = "0"
+check(not env.IsOutfitChangeBlocked(hider), "outfitter_lock_outfit 0 desliga a trava")
+
+error("OK " .. checks .. " verificacoes", 0)

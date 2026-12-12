@@ -282,11 +282,6 @@ function GUIReviewDependencies(graph, dependency_manifest, cb)
 	end
 
 	accept.DoClick = function()
-		local size = selected_size()
-		local maxsize = OutfitMaxSize()
-		if maxsize > 0.1 and size > maxsize then
-			outfitter_maxsize:SetInt(math.ceil(size / 1000 / 1000))
-		end
 		finish(selected_manifest())
 	end
 
@@ -621,12 +616,6 @@ function PANEL:CreateSettingsPage(page)
 		return check
 	end
 
-	local function Slider(form, text, convar, max, tooltip)
-		local slider = form:NumSlider(text, convar, 0, max, 0)
-		slider:SetTooltip(tooltip)
-		return slider
-	end
-
 	local function FixButton(form, text, image, callback)
 		local button = form:Button(text)
 		button:SetImage(image)
@@ -635,33 +624,13 @@ function PANEL:CreateSettingsPage(page)
 	end
 
 	local general = Form("#outfitter_set_general", true)
-	Check(general, "#outfitter_show_outfits", Tag .. "_enabled", "#outfitter_on_tip")
-	Check(general, "#outfitter_friendsonly", Tag .. "_friendsonly", "#outfitter_friendsonlytip")
+	Check(general, "#outfitter_allownsfw", "nsfw", "#outfitter_allownsfwtip")
 	Check(general, "#outfitter_guesschands", Tag .. "_hands", "#outfitter_guesschandstip")
 	Check(general, "#outfitter_uisfx", Tag .. "_sounds", "#outfitter_uisfxtip")
 	Check(general, "#outfitter_dimgui", Tag .. "_gui_focusdim", "#outfitter_dimguitip")
-	Check(general, "#outfitter_gui_legacy", Tag .. "_gui_legacy", "#outfitter_gui_legacytip")
 	Check(general, "#outfitter_ofitinfocontext", Tag .. "_info_hud", "#outfitter_ofitinfocontexttip")
 
 	local downloads = Form("#outfitter_set_downloads", true)
-	Slider(downloads, "#outfitter_maxdlsize", Tag .. "_maxsize", 256, "#outfitter_maxdlsizetip")
-	downloads:Help(OutfitDefaultMaxSizeText())
-	Check(downloads, "#outfitter_allow_wsdeps", Tag .. "_allow_dependencies", "#outfitter_allow_wsdepstip")
-	Slider(downloads, "#outfitter_dldistance", Tag .. "_distance", 5000, "#outfitter_dldistancetip")
-
-	local distance_mode
-	local combo = downloads:ComboBox("#outfitter_distmode_label", Tag .. "_distance_mode")
-	combo:SetTooltip("#outfitter_distmode")
-	combo.OnSelect = function(_, val)
-		distance_mode = distance_mode or GetConVar(Tag .. '_distance_mode')
-		local choose = val == 1 and -1 or val == 2 and 0 or 1
-		dbgn(2, "ChooseDistanceMode", val, '->', choose)
-		distance_mode:SetInt(choose)
-	end
-	combo:AddChoice("#outfitter_def", '-1')
-	combo:AddChoice("#outfitter_sao", '0')
-	combo:AddChoice("#outfitter_noo", '1')
-
 	Check(downloads, "#outfitter_dlnotif", Tag .. "_download_notifications", "#outfitter_dlnotiftip")
 
 	local links = Form("#outfitter_set_links", false)
@@ -685,50 +654,6 @@ function PANEL:CreateSettingsPage(page)
 	Check(troubleshooting, "#outfitter_unsafe", Tag .. "_unsafe", "#outfitter_removesafetychecks")
 end
 
-function PANEL:CreateBlocklistPage(page)
-	page:DockPadding(8, 8, 8, 8)
-
-	local txt = page:Add('DLabel', 'infomsg')
-	txt:Dock(TOP)
-	txt:SetText "#outfitter_titlebl"
-	txt:SetDark(true)
-
-	local check = page:Add("DCheckBoxLabel", 'nsfwtoggle')
-	check:SetConVar("nsfw")
-	check:SetText("#outfitter_allownsfw")
-	check:SizeToContents()
-	check:SetTooltip [[#outfitter_allownsfwtip]]
-	check:SetDark(true)
-	check:DockMargin(0, 2, 0, 6)
-	check:Dock(TOP)
-
-	local TextEntry = page:Add("DTextEntry", "blocklist")
-	self.blocklist_entry = TextEntry
-	TextEntry:SetSize(100, 200)
-	TextEntry:Dock(FILL)
-	TextEntry:SetValue(table.concat(GetTitleBlocklist(), "\n"))
-	TextEntry:SetMultiline(true)
-	TextEntry:SetVerticalScrollbarEnabled(true)
-	TextEntry:SetAllowNonAsciiCharacters(true)
-	TextEntry:SetEditable(true)
-	TextEntry:SetTooltip "#outfitter_title_blacklist"
-	TextEntry:SetPlaceholderText "#outfitter_title_blacklist"
-	function TextEntry.OnLoseFocus()
-		SetTitleBlocklist(TextEntry:GetValue())
-		TextEntry:SetValue(table.concat(GetTitleBlocklist(), "\n"))
-	end
-end
-
-function PANEL:SaveBlocklist()
-	local entry = self.blocklist_entry
-	if not IsValid(entry) then return end
-
-	local value = entry:GetValue()
-	if value ~= table.concat(GetTitleBlocklist(), "\n") then
-		SetTitleBlocklist(value)
-	end
-end
-
 function PANEL:CreateSettingsSheet(frame)
 	local sheet = frame:Add("DPropertySheet")
 	sheet:Dock(FILL)
@@ -736,10 +661,6 @@ function PANEL:CreateSettingsSheet(frame)
 	local settings_page = frame:Add("DPanel")
 	self:CreateSettingsPage(settings_page)
 	sheet:AddSheet("#outfitter_tab_preferences", settings_page, "icon16/wrench.png")
-
-	local blocklist_page = frame:Add("DPanel")
-	self:CreateBlocklistPage(blocklist_page)
-	sheet:AddSheet("#outfitter_tab_blocklist", blocklist_page, "icon16/stop.png")
 
 	local infopanel = frame:Add("EditablePanel")
 	infopanel.Think = function()
@@ -906,7 +827,7 @@ function GUIChooseMDL(n)
 	return mdl
 end
 
--- right-click details for a model list row, shared with gui_legacy.lua --
+-- right-click details for a model list row --
 
 function GUIModelMenu(dat, rejected)
 	local path = dat and dat.Name
@@ -1347,13 +1268,6 @@ function PANEL:ToggleSettings()
 	end
 	frame:MakePopup()
 
-	local content = self.content
-	frame.OnRemove = function()
-		if IsValid(content) then
-			content:SaveBlocklist()
-		end
-	end
-
 	content:CreateSettingsSheet(frame)
 end
 
@@ -1413,8 +1327,14 @@ end
 local prev = rawget(_M, 'm_vGUIDlg')
 if ValidPanel(prev) then prev:Remove() end
 m_vGUIDlg = NULL
+function GUIDiscard()
+	if ValidPanel(m_vGUIDlg) then m_vGUIDlg:Remove() end
+	m_vGUIDlg = NULL
+end
+
 local alerted
-function GUIOpen(_, trychoose_mdl)
+-- Janela clássica do Outfitter (editor completo), solta na tela.
+function GUIOpenClassic(trychoose_mdl)
 	if not ValidPanel(m_vGUIDlg) then
 		local d = vgui.CreateFromTable(factory, nil, Tag .. '_GUI')
 		m_vGUIDlg = d
@@ -1431,6 +1351,16 @@ function GUIOpen(_, trychoose_mdl)
 	return m_vGUIDlg
 end
 
+-- Com um painel pai (a aba "Outfits" do menu do Sherlock HnS) mostra o guarda-roupa dentro dele;
+-- sem pai abre a janela clássica.
+function GUIOpen(parent, trychoose_mdl)
+	if IsValid(parent) and parent ~= vgui.GetWorldPanel() then
+		return WardrobeOpen(parent)
+	end
+	return GUIOpenClassic(trychoose_mdl)
+end
+
+-- Ponto de entrada compartilhado (ui.lua): comando outfitter_open e ícone do menu C.
 UIRegisterGUI("new", {
 	open = function(trychoose_mdl) return GUIOpen(nil, trychoose_mdl) end,
 	close = function()

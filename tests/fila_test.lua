@@ -1,0 +1,67 @@
+-- Fila da troca bloqueada durante a partida (sv.lua). FILES é preenchido pelo
+-- runner com o código-fonte: o lua_shared não tem dofile.
+local function stub() end
+local blocked, saved, netdata = false, {}, {}
+local pl = {
+    GetOutfitSuppress = function() return false end,
+    Team = function() return 1 end,
+    ChatPrint = stub,
+    SetSkin = stub,
+    NetDataShouldLimit = stub,
+    SetNetData = function(_, _, v) netdata[#netdata + 1] = v end,
+    OutfitInfo = function() return saved.mdl, saved.dl end,
+    OutfitSetInfo = function(_, mdl, dl) saved.mdl, saved.dl = mdl, dl end,
+}
+
+local noop = setmetatable({}, { __index = function() return stub end })
+util, net, hook, concommand, cvars, resource, timer = noop, noop, { Add = stub, Run = stub }, noop, noop, noop, noop
+game = { IsDedicated = function() return true end, SinglePlayer = function() return false end }
+player = { Iterator = function() return ipairs({ pl }) end }
+local cvar = { GetBool = function() return false end }
+function CreateConVar() return cvar end
+function GetConVar() return cvar end
+function AddCSLuaFile() end
+function FindMetaTable() return {} end
+function IsValid(x) return x ~= nil end
+function isstring(x) return type(x) == "string" end
+function istable(x) return type(x) == "table" end
+
+outfitter = setmetatable({
+    dbg = stub, dbgn = stub,
+    IsOutfitChangeBlocked = function() return blocked end,
+    IsSkinChangeBlocked = function() return false end,
+    DecodeOutfitterPayload = function(v) return v, v .. ".dl" end,
+    EncodeOutfitterPayload = stub,
+    SanityCheckNData = stub,
+    SVCooldownCheck = function() return true end,
+    SVCooldownAccept = stub,
+    PrecacheModel = stub,
+    DependencyManifestID = stub,
+}, { __index = _G })
+package.loaded.outfitter = outfitter
+util.IsModelLoaded = nil
+util = setmetatable({ IsModelLoaded = function() return true end }, { __index = function() return stub end })
+
+FILES["lua/outfitter/sv.lua"]()
+local O = outfitter
+O.PrecacheModel = stub
+
+local function send(v) return O.NetData(pl, "OF", v) end
+
+assert(send("a") == true, "primeira skin passa")
+blocked = true
+assert(send("b") == false and pl.outfitter_queued == "b", "troca bloqueada vai para a fila")
+O.ApplyQueuedOutfits()
+assert(#netdata == 0 and saved.mdl == "a", "nada é aplicado com a partida rolando")
+blocked = false
+O.ApplyQueuedOutfits()
+assert(saved.mdl == "b" and netdata[1] == "b" and pl.outfitter_queued == nil, "fila entra no fim da partida")
+O.ApplyQueuedOutfits()
+assert(#netdata == 1, "não reaplica")
+
+blocked = true
+send("c")
+send(nil) -- voltar ao padrão descarta a fila
+assert(pl.outfitter_queued == nil, "envio novo substitui a fila")
+
+error("OK fila de skin", 0)

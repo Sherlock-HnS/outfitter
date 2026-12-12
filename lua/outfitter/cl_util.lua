@@ -57,22 +57,14 @@ function Fullupdate()
 	end)
 end
 
---TODO: Make outfitter mount all after enabling?
-outfitter_enabled = CreateClientConVar("outfitter_enabled", "1", true, true, "Toggle outfitter outfits on/off")
-cvars.AddChangeCallback("outfitter_enabled", function(cvar, old, new)
-	if new == '0' then
-		DisableEverything()
-	elseif new == '1' then
-		EnableEverything()
-	end
-end)
-
-do
-	local outfitter_enabled = outfitter_enabled
-	function IsEnabled()
-		return outfitter_enabled:GetBool()
-	end
+-- Sherlock HnS: as skins de todos aparecem para todos, igualmente.
+-- Não existe opção para desligar o Outfitter nem para esconder a skin dos outros.
+function IsEnabled()
+	return true
 end
+
+-- Limite único de tamanho (skin + dependências), igual para todo mundo.
+OUTFIT_MAX_MB = 250
 
 do
 	local outfitter_download_notifications = CreateClientConVar("outfitter_download_notifications", "0", true, false, "Show download progress notifications")
@@ -151,34 +143,10 @@ do
 	end
 end
 
-do
-	-- -1: server preference
-	-- 0: force disable distance check
-	-- 1: force enable distance check
-	local outfitter_distance_mode = CreateClientConVar("outfitter_distance_mode", "-1", true, false, "Distance mode: -1=server pref, 0=disable, 1=enable")
-	local outfitter_distance = CreateClientConVar("outfitter_distance", "2047", true, false, "Max distance in units for outfit downloads")
-	function ShouldDistance()
-		local mode = outfitter_distance_mode:GetInt()
-		if mode == 0 then
-			return false
-		elseif mode == 1 then
-			return true
-		end
-		return ServerSuggestDistance()
-	end
-
-	function GetDistance()
-		local d = outfitter_distance:GetFloat()
-		if ShouldDistance() then return d > 0 and d end
-	end
-
-	function VisibleFilter(pl1, pl2)
-		local pos1, pos2 = pl1:GetPos(), pl2:GetPos()
-		local dist = GetDistance()
-		if not dist then return false end
-		return pos1:DistToSqr(pos2) > (dist * dist)
-	end
-end
+-- Sem filtro de distância: a skin de todo jogador baixa para todos.
+function ShouldDistance() return false end
+function GetDistance() return nil end
+function VisibleFilter() return false end
 
 do
 	local outfitter_nohighperf = CreateClientConVar("outfitter_nohighperf", "0", false, false, "Disable high performance mode")
@@ -226,35 +194,22 @@ do
 	end
 end
 
-local function refresh_dependencies()
-	timer.Create(Tag .. "_dependency_refresh", .5, 1, function()
-		if RefreshDependencies then RefreshDependencies() end
-	end)
-end
-
 do
-	local outfitter_allow_dependencies = CreateClientConVar("outfitter_allow_dependencies", "1", true, false, "Mount selected workshop dependencies with outfits")
-
-	cvars.AddChangeCallback("outfitter_allow_dependencies", function(cvar, old, new)
-		if tonumber(old) == 0 and tonumber(new) ~= 0 then
-			refresh_dependencies()
-		end
-	end)
-
+	-- Dependências (texturas/materiais) da skin sempre montadas, para ela aparecer completa para todos.
 	function ShouldMountChildren()
-		return outfitter_allow_dependencies:GetBool()
+		return true
 	end
 
 	function OutfitMaxSize()
-		return outfitter_maxsize:GetFloat() * 1000 * 1000
+		return OUTFIT_MAX_MB * 1000 * 1000
 	end
 
-	-- what players who never changed outfitter_maxsize download at most
+	-- Limite único para todos (sem outfitter_maxsize por jogador): não há "padrão" menor que o limite.
 	function OutfitDefaultMaxSize()
-		return (tonumber(outfitter_maxsize:GetDefault()) or 0) * 1000 * 1000
+		return OutfitMaxSize()
 	end
 
-	-- size limits are whole megabytes (outfitter_maxsize), decimals only add noise
+	-- size limits are whole megabytes, decimals only add noise
 	function NiceLimitSize(bytes)
 		return ("%d MB"):format(math.Round(bytes / 1000 / 1000))
 	end
@@ -271,28 +226,10 @@ end
 
 --TODO
 do
-	local function proc(data)
-		if istable(data) then data = table.concat(data, "\n") end
+	-- A lista pessoal de títulos bloqueados foi removida: escondia skins só para quem a usava.
+	function SetTitleBlocklist() end
 
-		local t = {}
-		for l in data:gmatch '[^\r\n]+' do
-			if #string.Trim(l) > 0 then
-				table.insert(t, string.Trim(l):lower())
-			end
-		end
-		return t, table.concat(t, "\n")
-	end
-	local blocklist = proc(file.Read("outfitter_blocklist.txt") or "") or {}
-	function SetTitleBlocklist(str)
-		local thelist, data = proc(str)
-		blocklist = thelist
-		file.Write("outfitter_blocklist.txt", data)
-		ClearTemporaryAllows()
-	end
-
-	function GetTitleBlocklist()
-		return blocklist
-	end
+	function GetTitleBlocklist() return {} end
 
 	-- Session-only bypasses for specific workshop items ("temporarily unblock").
 	-- These only skip the local title blocklist; the NSFW/content rating filter still applies.
@@ -332,15 +269,6 @@ do
 			end
 			if IsTitleNSFW(title) then
 				return L"outfitter_err_rating_title"
-			end
-		end
-
-		if not IsTemporarilyAllowed(wsid) then
-			local t = title and title:lower()
-			for _, l in pairs(blocklist) do
-				if t and t:find(l, 1, true) then
-					return L("outfitter_err_titlefilter_term", l)
-				end
 			end
 		end
 
@@ -538,30 +466,8 @@ do
 	hook.Add("OnEntityCreated", Tag, UnsafeSpawnWarn)
 end
 
-do
-	-- TODO: OnPlayerVisible calling
-
-	local outfitter_friendsonly = CreateClientConVar("outfitter_friendsonly", "0", true, false, "Block outfits from non-friends")
-
-	cvars.AddChangeCallback("outfitter_friendsonly", function(cvar, old, new)
-		if new == '1' then
-			EnableEverything()
-		end
-	end)
-
-
-	function IsFriendly(pl)
-		if not outfitter_friendsonly:GetBool() then return true end
-
-		if pl.IsFriend then
-			return LocalPlayer():IsFriend(pl)
-		end
-
-		local fs = pl:GetFriendStatus()
-		if fs == "friend" then return true end
-		return false
-	end
-end
+-- Sem opção "só amigos": todos veem a skin de todos.
+function IsFriendly() return true end
 
 --TODO
 local outfitter_failsafe = CreateClientConVar("outfitter_failsafe", "0", true, false, "Ticked automatically after crash detected from outfit apply")
@@ -573,23 +479,6 @@ function SetFailsafe()
 	if not outfitter_failsafe.Set then return end
 	outfitter_failsafe:Set '1'
 end
-
---TODO
-outfitter_maxsize = CreateClientConVar("outfitter_maxsize", "70", true, false, "Max download size (MB) for an outfit + dependencies")
-
-if outfitter_maxsize:GetFloat()==60 then
-	-- Override old default 
-	outfitter_maxsize:SetInt(70)
-end
-
-cvars.AddChangeCallback("outfitter_maxsize", function(cvar, old, new)
-	old = tonumber(old) or 0
-	new = tonumber(new) or 0
-
-	if ShouldMountChildren and ShouldMountChildren() and old > 0 and (new <= 0 or new > old) then
-		refresh_dependencies()
-	end
-end)
 
 -- Model enforcing
 
@@ -666,18 +555,140 @@ function OnDeathRagdollCreated(rag, pl)
 	rag.enforce_model = mdl
 	enforce_models[rag] = 8
 	Enforce(rag)
+	ApplyOutfitLook(rag, pl)
 
 	rag.RenderOverride = DeathRagdoll_RenderOverride
 end
 
--- player model
--- TODO: ResetHull()
-local function Enforce(pl)
-	if pl.enforce_model then
-		pl:SetModel(pl.enforce_model)
-		pl:ResetHull() -- sorry PAC
+-- Skin e bodygroups da roupa em qualquer entidade (ragdoll, modelo bonemerge).
+-- outfitter_bodygroups é { [nome da parte] = índice }.
+function ApplyOutfitLook(ent, pl)
+	local skin = tonumber(pl.outfitter_skin)
+	if skin and skin >= 0 then ent:SetSkin(skin) end
+	for name, value in next, pl.outfitter_bodygroups or {} do
+		local id = isstring(name) and ent:FindBodygroupByName(name) or tonumber(name)
+		if id and id >= 0 then ent:SetBodygroup(id, tonumber(value) or 0) end
 	end
 end
+
+-- ============================================================
+-- Corpo criado por pill/addon (prop_ragdoll do servidor, ver sv.lua).
+--
+-- O servidor simula esse ragdoll com o modelo padrão e manda a posição de
+-- cada osso físico; trocar o modelo no cliente embaralharia os membros. Em
+-- vez disso a roupa é um ClientsideModel com bonemerge (copia os ossos pelo
+-- nome, ValveBiped) e o ragdoll do servidor deixa de ser desenhado.
+-- ============================================================
+local function ServerRagdoll_RenderOverride(rag, flags)
+	local cm = rag.outfitter_cm
+	if IsValid(cm) then
+		cm:DrawModel(flags)
+	else
+		rag:DrawModel(flags)
+	end
+end
+
+function OnServerRagdollOwned(rag, pl)
+	if rag.outfitter_cm ~= nil then return true end
+
+	local mdl = pl.enforce_model or pl.outfitter_mdl
+	if not mdl or not HasMDL(mdl) then return false end
+	if (rag:GetModel() or ""):lower() == mdl:lower() then return true end
+
+	local cm = ClientsideModel(mdl, RENDERGROUP_OPAQUE)
+	if not IsValid(cm) then return false end
+
+	cm:SetNoDraw(true)
+	cm:SetPos(rag:GetPos())
+	cm:SetParent(rag)
+	cm:AddEffects(EF_BONEMERGE)
+	ApplyOutfitLook(cm, pl)
+	-- cor do jogador no material (proxy PlayerColor)
+	local color = pl.GetPlayerColor and pl:GetPlayerColor()
+	if color then cm.GetPlayerColor = function() return color end end
+
+	rag.outfitter_cm = cm
+	rag.RenderOverride = ServerRagdoll_RenderOverride
+	rag:CallOnRemove("outfitter_cm", function()
+		if IsValid(cm) then cm:Remove() end
+	end)
+	dbgn(2, "ServerRagdoll", pl, rag, mdl)
+	return true
+end
+
+-- O NW2 do dono chega um pouco depois da entidade: tenta por até 3 s.
+function WatchServerRagdoll(rag)
+	local tries = 30
+	local id = Tag .. "_srvrag_" .. rag:EntIndex()
+	timer.Create(id, 0.1, tries, function()
+		tries = tries - 1
+		if not IsValid(rag) then timer.Remove(id) return end
+		local pl = rag:GetNW2Entity(RagdollOwnerNWVar)
+		if IsValid(pl) and pl:IsPlayer() then
+			-- a roupa do dono ainda pode estar baixando: só para quando aplicar
+			if OnServerRagdollOwned(rag, pl) or tries <= 0 then timer.Remove(id) end
+		end
+	end)
+end
+
+
+-- player model
+
+-- O SetModel do cliente zera a skin e os bodygroups. O servidor só reenvia esses valores
+-- quando eles mudam, então depois de cada SetModel eles voltam daqui (do payload do outfit).
+function ApplyAppearance(pl)
+	local skin = pl.outfitter_skin
+	if skin then
+		skin = math.max(0, tonumber(skin) or 0)
+		if pl:GetSkin() ~= skin then pl:SetSkin(skin) end
+	end
+
+	-- LocalPlayer manda os bodygroups ao servidor (SetBodyGroupData), que os replica.
+	-- Os outros jogadores recebem pelo payload e os aplicamos por nome, só se mudou.
+	local saved = pl.outfitter_bodygroups
+	if saved and pl ~= LocalPlayer() and next(saved) then
+		for _, group in next, pl:GetBodyGroups() do
+			local want = saved[group.name]
+			if want and want >= 0 and want < group.num and pl:GetBodygroup(group.id) ~= want then
+				pl:SetBodygroup(group.id, want)
+			end
+		end
+	end
+end
+
+local function Enforce(pl)
+	local mdl = pl.enforce_model
+	if not mdl then return end
+
+	-- Quem é de fora só é reaplicado quando o servidor/engine trocou o modelo (respawn, gamemode).
+	-- O LocalPlayer é reaplicado todo tick: o engine o reseta entre o Think e o PlayerTick.
+	if pl == LocalPlayer() or pl:GetModel() ~= mdl then
+		pl:SetModel(mdl)
+		pl:ResetHull() -- sorry PAC
+	end
+
+	ApplyAppearance(pl)
+end
+
+-- Vigia quem tem outfit: se o servidor trocou o modelo (início/fim de partida, respawn, morte) o
+-- outfit volta em até WATCH_INTERVAL, sem depender de o jogador sair e voltar da PVS.
+local WATCH_INTERVAL = 0.25
+timer.Create(Tag .. "_model_watch", WATCH_INTERVAL, 0, function()
+	local me = LocalPlayer()
+	for _, pl in player.Iterator() do
+		if pl ~= me and pl.enforce_model and not pl:IsDormant() then
+			local cur = pl:GetModel()
+			if cur ~= pl.enforce_model then
+				if cur and cur ~= "" and cur ~= "models/error.mdl" and cur ~= "models/player.mdl" then
+					pl.original_model = cur
+				end
+				StartEnforcing(pl)
+			else
+				ApplyAppearance(pl)
+			end
+		end
+	end
+end)
 
 local enforce_models = {}
 function ThinkEnforce()
@@ -1096,7 +1107,7 @@ function GMAPlayerModels(fpath)
 		local path_fd = not gma and file.Open(path, 'rb', 'GAME')
 		if not path_fd and not gma then
 			dbge("GMAParseModels", "file should exist but doesn't", path_fd, path, fpath)
-			continue
+			goto continue_entry
 		end
 
 		local can = mdlfiles[path_extless]
@@ -1175,6 +1186,7 @@ function GMAPlayerModels(fpath)
 		else
 			discards[path] = entry
 		end
+		::continue_entry::
 	end
 
 	dbg("GMAPlayerModels", fpath, table.Count(playermodels), table.Count(potential), table.Count(hands))

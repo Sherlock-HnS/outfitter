@@ -1,14 +1,24 @@
-/*.cmd
-/icon.jpg
-/*.gma
-*.zip
+# macOS
+.DS_Store
+**/.DS_Store
+
+# Empacotamento local
+.workshop/
 *.gma
-/outfitter
-/node_modules
-/dist
-/LICENSE
-/ci
-/node_modules_
+*.zip
+*.vdf
 
+# Python (tests/run.py)
+__pycache__/
+*.pyc
+.venv/
 
-ai-jail
+# Editores
+.idea/
+.vscode/
+*.code-workspace
+*.swp
+
+# Segredos locais
+.env
+.env.*

@@ -1,11 +1,5 @@
 local Tag = 'outfitter'
 module(Tag, package.seeall)
-local outfitter_sv_distance = CreateConVar("outfitter_sv_distance", "1", { FCVAR_REPLICATED, FCVAR_ARCHIVE, FCVAR_NOTIFY })
-
-function ServerSuggestDistance()
-	return outfitter_sv_distance:GetBool()
-end
-
 -- Shared Utils
 function UrlToWorkshopID(url, numok)
 	if not url or not isstring(url) then return end
@@ -113,21 +107,30 @@ function findpl(uid)
 end
 
 -- Encodes the shared payload to be sent to everyone:
--- {model_path,25293523 or "https://example.com/asd.gma" or false,dependency_manifest or nil}
-function EncodeOutfitterPayload(model_path, download_path, dependency_manifest)
+-- {model_path, 25293523 or "https://example.com/asd.gma" or false, dependency_manifest or false, skin, bodygroups}
+-- A skin e os bodygroups vão junto para quem entra depois ou sai da vista ver igual.
+function EncodeOutfitterPayload(model_path, download_path, dependency_manifest, skin, bodygroups)
 	local normalized, err = NormalizeDependencyManifest(dependency_manifest)
 	if dependency_manifest and not normalized then return nil, err end
+	if not model_path or not download_path then return nil end
 
-	local payload = model_path and download_path and {
-		assert(model_path:find(".mdl", 2, true) and model_path, 'invalid path: ' .. tostring(model_path)),
-		tostring(download_path) or false
-	} or nil
-
-	if payload and normalized then
-		payload[3] = normalized
+	local bg = {}
+	if istable(bodygroups) then
+		for k, v in next, bodygroups do
+			local n = tonumber(v)
+			if isstring(k) and n then bg[k] = n end
+		end
 	end
 
-	local encoded = payload and util.TableToJSON(payload) or nil
+	local payload = {
+		assert(model_path:find(".mdl", 2, true) and model_path, 'invalid path: ' .. tostring(model_path)),
+		tostring(download_path) or false,
+		normalized or false,
+		tonumber(skin) or 0,
+		bg,
+	}
+
+	local encoded = util.TableToJSON(payload)
 
 	return encoded and #encoded < 32000 and encoded
 end
@@ -136,7 +139,7 @@ function IsHTTPURL(str)
 	return tostring(str or ""):find "^https?://.*/" and true or false
 end
 
--- Decodes the shared payload
+-- Decodes the shared payload: model, download, dependency manifest, skin, bodygroups
 function DecodeOutfitterPayload(encoded)
 	if not encoded or #encoded == 0 then return nil, 'empty' end
 	local decoded = util.JSONToTable(encoded)
@@ -151,10 +154,26 @@ function DecodeOutfitterPayload(encoded)
 
 	-- either workshop id or a http url
 	if download_path == nil then return nil, 'empty' end
-	if not tonumber(download_path) and not download_path:find "^https?://.*/" and download_path ~= false then return nil,
-			'invalid' end
+	if download_path ~= false and not tonumber(download_path)
+		and not (isstring(download_path) and download_path:find "^https?://.*/") then
+		return nil, 'invalid'
+	end
 
-	return model_path, download_path, dependency_manifest
+	local skin = tonumber(decoded[4])
+	if skin then skin = math.Clamp(math.floor(skin), 0, 1023) end
+
+	local bodygroups
+	if istable(decoded[5]) then
+		for k, v in next, decoded[5] do
+			local n = tonumber(v)
+			if isstring(k) and n then
+				bodygroups = bodygroups or {}
+				bodygroups[k] = math.Clamp(math.floor(n), 0, 255)
+			end
+		end
+	end
+
+	return model_path, download_path, dependency_manifest, skin, bodygroups
 end
 
 -- legacy
@@ -378,12 +397,28 @@ for _,fn in next,flist do
 end--]]
 local t = { "", "", "", "", "" }
 
+-- Bodygroups em texto estável: o mesmo conjunto dá sempre o mesmo hash.
+local function BodygroupsHash(bg)
+	if not istable(bg) then return "" end
+
+	local keys = {}
+	for k in next, bg do
+		keys[#keys + 1] = tostring(k)
+	end
+	table.sort(keys)
+
+	for i = 1, #keys do
+		keys[i] = keys[i] .. "=" .. tostring(bg[keys[i]] or 0)
+	end
+	return table.concat(keys, ",")
+end
+
 local function GenID(_1, _2, _3, _4, _5)
 	if not _1 then return end
 	t[1] = _1
 	t[2] = tostring(_2)
 	t[3] = tostring(_3)
-	t[4] = tostring(_4)
+	t[4] = BodygroupsHash(_4)
 	t[5] = DependencyManifestID(_5)
 
 	return table.concat(t, "|")
@@ -430,6 +465,8 @@ function Player.OutfitSetInfo(pl, mdl, download_path, skin, bodygroups, dependen
 end
 
 SuppressNWVar = 'outfitter_suppress'
+-- dono de um prop_ragdoll criado por pill/addon (sv.lua grava, cl_util.lua desenha a roupa)
+RagdollOwnerNWVar = 'outfitter_rag_owner'
 
 function Player.GetOutfitSuppress(pl)
 	local token = pl:GetNW2String(SuppressNWVar, "")

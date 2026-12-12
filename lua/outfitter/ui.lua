@@ -10,7 +10,6 @@ local NOUI = OUTFITTER_NO_UI
 -- ui.lua is the headless layer (selection state, history, commands, chat feedback,
 -- autowear). GUIs register with UIRegisterGUI and refresh on the OutfitterUIState
 -- hook; nothing here may assume a GUI is loaded.
-local outfitter_gui_legacy = CreateClientConVar("outfitter_gui_legacy", "0", true, false, "Open the old Outfitter window instead of the new one")
 
 -- kept on the module so a Lua refresh of ui.lua keeps registered GUIs
 local guis = rawget(_M, 'ui_guis') or {}
@@ -21,24 +20,13 @@ function UIRegisterGUI(name, t)
 end
 
 function UIGetGUI()
-	return guis[outfitter_gui_legacy:GetBool() and "legacy" or "new"] or guis.new
+	return guis.new
 end
 
 function UIOpenGUI(trychoose_mdl)
 	local gui = UIGetGUI()
 	if gui then return gui.open(trychoose_mdl) end
 end
-
--- switching GUIs closes the open one and opens the newly selected one in its place
-cvars.AddChangeCallback("outfitter_gui_legacy", function()
-	local was_open
-	for _, gui in pairs(guis) do
-		if gui.close and gui.close() then was_open = true end
-	end
-	if was_open then
-		timer.Simple(0, function() UIOpenGUI() end)
-	end
-end, Tag)
 
 function UIStateChanged()
 	hook.Run("OutfitterUIState")
@@ -390,8 +378,9 @@ concommand.Add("outfitter_bodygroups_set", function(_, cmd, args, line)
 	end
 
 	local pl = LocalPlayer()
-	local mdl = mdlinspect.Open(pl:GetModel())
-	local bodyparts = mdl:BodyParts()
+	local okm, info = pcall(mdlinspect.Open, pl:GetModel())
+	if not okm or not info then return end
+	local bodyparts = info:BodyParts()
 	local bp = mdlinspect.BodyPartBuilder(bodyparts, 0)
 
 	dbgn(2, "outfitter_bodygroups_set", table.ToString(t))
@@ -409,7 +398,14 @@ concommand.Add("outfitter_bodygroups_set", function(_, cmd, args, line)
 		end
 	end
 
-	pl:SetBodyGroupData(bp:GetValue())
+	local value = bp:GetValue()
+	info:Close()
+
+	pl:SetBodyGroupData(value)
+
+	-- os outros jogadores recebem os bodygroups pelo payload do outfit;
+	-- o delay junta os cliques seguidos do editor num envio só
+	if pl:OutfitInfo() then BroadcastMyOutfit(1) end
 end, nil, "Set bodygroups (e.g. HeadAttachment=0,Backpack=2)")
 
 
@@ -745,8 +741,9 @@ function UIApplyDependencyManifest(dependency_manifest)
 
 	local pl = LocalPlayer()
 	local mdl, download_info, skin, bodygroups = pl:OutfitInfo()
-	if mdl and download_info == chosen_download_info then
+	if mdl and tostring(download_info) == tostring(chosen_download_info) then
 		OnChangeOutfit(pl, mdl, download_info, skin, bodygroups, chosen_dependency_manifest)
+		BroadcastMyOutfit()
 	end
 end
 
@@ -772,8 +769,6 @@ function UICancelAll()
 	chosen_mdl = nil
 	chosen_dependency_manifest = nil
 
-	UIClearBodyGroupData()
-	UIClearSkin()
 	RemoveOutfit()
 	EnforceHands()
 	UIStateChanged()
@@ -841,11 +836,20 @@ function UIChangeModelToID(n, opengui)
 
 	assert(mdl.Name)
 
+	-- uma troca de addon a cada outfitter_change_cooldown segundos (sh_cooldown.lua)
+	if not DownloadBegin(chosen_download_info) then
+		if opengui then GUIOpen() end
+		return
+	end
+
 	chosen_mdl = n
 	relay_opengui = opengui
 
 	-- returns instantly, but should be instant anyway
-	OnChangeOutfit(LocalPlayer(), mdl.Name, chosen_download_info, nil, nil, chosen_dependency_manifest)
+	LocalPlayer().outfitter_bodygroups = nil
+	OnChangeOutfit(LocalPlayer(), mdl.Name, chosen_download_info, 0, nil, chosen_dependency_manifest)
+	-- Manda para o servidor na hora, para todos verem a skin sem precisar "salvar" antes.
+	BroadcastMyOutfit()
 	dbg("EnforceHands?", ShouldHands(), n, mdllist[2] == nil, handslist, handslist and handslist[1])
 	if n == 1 and nil == mdllist[2] and handslist and next(handslist) ~= nil and ShouldHands() then
 		local _, entry = next(handslist)
@@ -873,11 +877,6 @@ hook.Add("OutfitApply", Tag, function(pl, mdl)
 
 		notification.AddLegacy(L"outfitter_changed", NOTIFY_UNDO, 2)
 		SOUND(GENERIC)
-		-- no "type !outfit send" nag when everyone already sees it (e.g. set by the server)
-		local networked = api and api.get_player_networked_data(pl)
-		if silent_apply_mdl ~= mdl and not (networked and networked.mdl == mdl) then
-			UIMsg(L"outfitter_sendoutfit")
-		end
 		silent_apply_mdl = nil
 		if opengui then
 			UIOpenGUI()
@@ -885,10 +884,34 @@ hook.Add("OutfitApply", Tag, function(pl, mdl)
 	end
 end)
 
+-- Trava de partida e espera entre trocas, antes de baixar qualquer coisa.
+-- Devolve true quando a troca de outfit pode continuar.
+local function UICanStartChange(key, opengui)
+	local pl = LocalPlayer()
+	local reason
+	if IsOutfitChangeBlocked(pl) then
+		reason = "Você não pode trocar de outfit durante a partida."
+	elseif not CanChangeSkinMidgame() and pl:OutfitInfo() then
+		reason = "Mid-game outfit changes are currently disabled by an admin. Remove your current outfit first (!outfit cancel) if you want to change it."
+	else
+		local wait = DownloadWait(key)
+		if wait > 0 then
+			reason = "Você poderá trocar de skin de novo em " .. CooldownText(wait) .. "."
+		end
+	end
+
+	if not reason then return true end
+	if opengui then GUIOpen() end
+	UIError(reason)
+	return false
+end
+
 function UIChoseWorkshop(wsid, opengui, review_dependencies)
 	assert(tonumber(wsid))
 
 	if co.make(wsid, opengui, review_dependencies) then return end
+
+	if not UICanStartChange(wsid, opengui) then return end
 
 	local previous_dependency_manifest
 	if tostring(chosen_download_info) == tostring(wsid) then
@@ -1019,6 +1042,8 @@ end
 function UIChoseHTTPGMA(download_info, opengui)
 	if co.make(download_info, opengui) then return end
 	assert(not tonumber(download_info))
+
+	if not UICanStartChange(download_info, opengui) then return end
 
 	mdllist = nil
 	chosen_download_info = nil
@@ -1167,9 +1192,8 @@ function coUIOversizeMsg(pl, wsid)
 
 	local fileinfo = co_steamworks_FileInfo(wsid)
 
-	local maxsz = outfitter_maxsize:GetFloat()
-	maxsz = maxsz * 1000 * 1000
-	maxsz = NiceLimitSize(maxsz)
+	local maxsz = OutfitMaxSize()
+	maxsz = string.NiceSize(maxsz)
 	local szstr = ""
 	if fileinfo and istable(fileinfo) and fileinfo.size then
 		szstr = ("(%s) "):format(string.NiceSize(fileinfo.size or 0))
@@ -1212,10 +1236,14 @@ end
 
 -- This is a horrible hack because of forethought was lacking when the rest of the code was made
 -- duplicated from two different functions, etc
-function coDoAutowear()
-	local dat = util.GetPData("0", Tag .. '_autowear')
-	if not dat or dat == "" or dat == "nil" then return end
-	local t = json.decode(dat)
+-- saved: entrada do guarda-roupa; sem ela usa o que o jogador salvou como autowear
+function coDoAutowear(saved)
+	local t = saved
+	if not t then
+		local dat = util.GetPData("0", Tag .. '_autowear')
+		if not dat or dat == "" or dat == "nil" then return end
+		t = json.decode(dat)
+	end
 	if not t then return end
 	if not t.mdl then return end
 	if t.mdl == "" then return end
@@ -1307,7 +1335,7 @@ function coDoAutowear()
 	UISetSilentApplyModel(mdl)
 
 	-- returns instantly, but should be instant anyway
-	OnChangeOutfit(LocalPlayer(), mdl, chosen_download_info, nil, nil, dependency_manifest)
+	OnChangeOutfit(LocalPlayer(), mdl, chosen_download_info, tonumber(skin) or 0, istable(bodygroup) and bodygroup or nil, dependency_manifest)
 
 	if skip_additional_checks then
 		mdls, extramodelinfos = GMAPlayerModels(mount_path)
@@ -1356,7 +1384,7 @@ end
 if not NOUI then
 	concommand.Add(Tag .. '_open', function()
 		UIOpenGUI()
-	end, nil, "Open the outfit selection GUI (outfitter_gui_legacy picks which one)")
+	end, nil, "Open the outfit selection GUI")
 
 	local icon = "icon64/outfitter.png"
 	icon = file.Exists("materials/" .. icon, 'GAME') and icon or "icon64/playermodel.png"

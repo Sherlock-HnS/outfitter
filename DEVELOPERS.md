@@ -1,15 +1,16 @@
-## Dependencies
+## Dependências
 
-| Addon | Required | Purpose |
-|-------|----------|---------|
-| [gurl](https://github.com/Metastruct/gurl) | Recommended | URL safety validation (`check_url_easy`) and downloadable URL conversion (`make_downloadable`) for HTTP outfits. Falls back gracefully. |
-| [co](https://github.com/Metastruct/glua_utilities.git) | Yes (bundled) | Coroutine-based async flow control |
-| [coext](https://github.com/Metastruct/glua_utilities.git) | Yes (bundled) | Coroutine extensions |
-| [helpers](https://github.com/Metastruct/glua_utilities.git) | Yes (bundled) | General Lua utility helpers |
-| [gmod-imageutils](https://github.com/Metastruct/gmod-imageutils.git) | Yes (bundled) | Image processing utilities |
-| [gmod-sqliteext](https://github.com/Metastruct/sqliteext.git) | Yes (bundled) | SQLite database extensions |
-| [gmod-clientchatcommand](https://github.com/Metastruct/glua_utilities.git) | Yes (bundled) | Client-side chat command handling |
-| [netext](https://github.com/Metastruct/glua_utilities.git) | Yes (bundled) | Networking extensions |
+Todas já estão versionadas neste repositório (`lua/includes/modules`, `lua/gurl`, `lua/autorun/**`), a pasta é o addon e não precisa de `npm`.
+Elas vêm dos pacotes abaixo, do Metastruct; ao atualizar uma, copie o arquivo para o mesmo lugar e rode `python tests/run.py`.
+
+| Pacote | Obrigatório | Para quê |
+|---|---|---|
+| [gurl](https://github.com/Metastruct/gurl) | Recomendado | Validação de URLs e conversão para link de download nos outfits por HTTP. Sem ele, cai no comportamento padrão. |
+| [co / coext / helpers](https://github.com/Metastruct/glua_utilities.git) | Sim | Coroutines e utilitários |
+| [gmod-imageutils](https://github.com/Metastruct/gmod-imageutils.git) | Sim | Imagens |
+| [gmod-sqliteext](https://github.com/Metastruct/sqliteext.git) | Sim | SQLite |
+| [gmod-clientchatcommand](https://github.com/Metastruct/glua_utilities.git) | Sim | Comandos de chat do cliente |
+| [netext](https://github.com/Metastruct/glua_utilities.git) | Sim | `SetNetData` / `GetNetData` |
 
 ## Developers: Mount Flow
 

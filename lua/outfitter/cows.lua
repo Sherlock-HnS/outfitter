@@ -134,7 +134,7 @@ local function cantmount(wsid, reason, ...)
 	fetching[wsid] = false
 	res[wsid] = reason or "failed?"
 	_load_info_history[wsid] = {state = "error", error = reason or "failed?", time = SysTime()}
-	if reason ~= 'oversize' or outfitter_maxsize:GetInt() == 60 then
+	if reason ~= 'oversize' then
 		dbgn(3, "FetchWS", "downloading", wsid, "failed for reason:", reason, ...)
 
 		local err_msg = ("FetchWS downloading %s failed for reason: %s"):format(tostring(wsid), reason)
@@ -303,8 +303,7 @@ function coFetchWS(wsid, skip_maxsize)
 		return SYNCWS(wsid, dat, cantmount(wsid, "undownloadable"))
 	end
 
-	local maxsz = outfitter_maxsize:GetFloat()
-	maxsz = maxsz * 1000 * 1000
+	local maxsz = OutfitMaxSize()
 
 	if maxsz > 0.1 and ((fileinfo.size or 0) - 1024 * 1024) > maxsz then
 		skip_maxsize = skip_maxsize or skip_maxsizes[wsid]
@@ -818,8 +817,7 @@ local function checkhttp(ok, ret, len, hdrs, retcode, skip_maxsize)
 	if retcode ~= 200 then return nil, "http error", retcode end
 	local size = hdrs["Content-Length"] and tonumber(hdrs["Content-Length"])
 
-	local maxsz = outfitter_maxsize:GetFloat()
-	maxsz = maxsz * 1000 * 1000
+	local maxsz = OutfitMaxSize()
 
 	if size and maxsz >= 1 and size > math.min(maxsz, 1024 * 1024 * 1024) then
 		dbg("NeedHTTPGMA", "MAXSIZE", skip_maxsize and "OVERRIDE" or "",  string.NiceSize(size))

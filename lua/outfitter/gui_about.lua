@@ -228,7 +228,7 @@ function PANEL:GenDesc()
 	local b = vgui.Create("DButton", self)
 	b:SetText "#outfitter_getof"
 	b.DoClick = function()
-		gui.OpenURL "https://github.com/Sherlock-HnS/outfitter"
+		gui.OpenURL "https://steamcommunity.com/sharedfiles/filedetails/?id=3813696185"
 	end
 	b:DockMargin(4, 2, 4, 2)
 	self:AddItem(b)

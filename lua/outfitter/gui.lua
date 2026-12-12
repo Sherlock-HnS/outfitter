@@ -1268,6 +1268,8 @@ function PANEL:ToggleSettings()
 	end
 	frame:MakePopup()
 
+	local content = self.content
+	if not IsValid(content) then return end
 	content:CreateSettingsSheet(frame)
 end
 

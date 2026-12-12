@@ -771,6 +771,8 @@ function UICancelAll()
 
 	RemoveOutfit()
 	EnforceHands()
+	UIClearBodyGroupData()
+	UIClearSkin()
 	UIStateChanged()
 end
 

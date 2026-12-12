@@ -88,6 +88,15 @@ local function IsLive()
 	return state == 2 or state == 5
 end
 
+-- Em partida = tudo que não é "entre partidas" (espera e intervalo): preparação, roleta,
+-- rodada, LMS e fim. Troca de outfit só entra entre partidas.
+local function InMatch()
+	local state = GetGlobalInt("sherlockhns_state", 0)
+	local SH = rawget(_G, "SherlockHNS")
+	if SH and SH.IsBetweenMatches then return not SH.IsBetweenMatches(state) end
+	return IsLive()
+end
+
 -- Joga a partida agora: runner ou killer com a partida no ar (espectador e menu ficam livres)
 local function PlaysLiveMatch(pl)
 	if not IsLive() then return false end
@@ -96,12 +105,12 @@ local function PlaysLiveMatch(pl)
 end
 
 -- true = o servidor vai recusar (ou enfileirar) a troca de outfit deste jogador agora.
--- Vale para todo mundo com a partida no ar, inclusive espectador e quem está no menu:
+-- Vale para todo mundo fora do tempo entre partidas, inclusive espectador e quem está no menu:
 -- a trava existe para os clientes não baixarem roupa nova no meio da partida, e a
 -- roupa de um espectador também é baixada por todos.
 function IsOutfitChangeBlocked(pl)
 	if not IsValid(pl) or IsWhitelistedPlayer(pl) then return false end
-	return ShouldBlockOutfit() and IsLive()
+	return ShouldBlockOutfit() and InMatch()
 end
 
 -- Skin/bodygroup do mesmo outfit durante a partida: travado quando o gamemode pede

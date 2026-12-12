@@ -154,7 +154,25 @@ local function SaveCurrentSkin()
     notification.AddLegacy("Skin salva no guarda-roupa!", NOTIFY_GENERIC, 3)
 end
 
+-- Escolha feita durante a partida: fica guardada aqui e entra entre partidas.
+-- Nada é baixado antes disso (a trava existe para ninguém travar no meio da partida).
+-- entrada do guarda-roupa | false = voltar ao padrão | nil = nada na fila
+local pending
+
+function WardrobePending() return pending end
+
+local function Enqueue(value, label)
+    pending = value
+    surface.PlaySound("ui/buttonclick.wav")
+    notification.AddLegacy("[Outfitter] " .. label .. " entra quando a partida acabar.", NOTIFY_HINT, 5)
+end
+
 local function WearSkin(entry)
+    if IsOutfitChangeBlocked(LocalPlayer()) then
+        return Enqueue(entry, "\"" .. (entry.title or MDLToUI(entry.mdl) or "Skin") .. "\"")
+    end
+    pending = nil
+
     OutfitQueue(function()
         local pl = LocalPlayer()
         if IsOutfitChangeBlocked(pl) then
@@ -185,13 +203,26 @@ local function WearSkin(entry)
 end
 
 local function ResetSkin()
-    if IsOutfitChangeBlocked(LocalPlayer()) then return end
+    if IsOutfitChangeBlocked(LocalPlayer()) then
+        return Enqueue(false, "A volta ao modelo padrão")
+    end
+    pending = nil
     -- entra na fila para não ser desfeito por um download em andamento
     OutfitQueue(function()
         UICancelAll()
         util.RemovePData("0", AUTOWEAR_KEY)
     end)
 end
+
+-- Fim da partida: aplica o que ficou na fila
+timer.Create(Tag .. "_wardrobe_pending", 1, 0, function()
+    if pending == nil then return end
+    local pl = LocalPlayer()
+    if not IsValid(pl) or IsOutfitChangeBlocked(pl) then return end
+    local value = pending
+    pending = nil
+    if value == false then ResetSkin() else WearSkin(value) end
+end)
 
 local function OpenWorkshop()
     if IsOutfitChangeBlocked(LocalPlayer()) then return end
@@ -302,6 +333,12 @@ local function AddCard(grid, entry)
             surface.DrawTexturedRect(S(8), S(8), size, size)
         else
             draw.SimpleText("?", "HNSWardrobePlus", w / 2, S(8) + size / 2, C.muted,
+                TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        end
+
+        if pending == entry then
+            draw.RoundedBox(S(4), S(6), S(6), S(56), S(20), C.accent)
+            draw.SimpleText("NA FILA", "HNSWardrobeSmall", S(34), S(16), C.background,
                 TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
         end
 
@@ -559,7 +596,7 @@ function PANEL:Think()
 
     self.btn_save:SetEnabled(not locked and saveable ~= nil)
     self.btn_save.label = saved and "Atualizar skin salva" or "Salvar skin"
-    self.btn_reset:SetEnabled(not locked and current ~= nil)
+    self.btn_reset:SetEnabled(current ~= nil)
     self.wait = DownloadWait()
     if IsValid(self.btn_new) then self.btn_new:SetEnabled(not locked and self.wait <= 0) end
 
@@ -571,8 +608,11 @@ function PANEL:Think()
         self.lbl_name:SetText("Modelo padrão")
     end
 
-    if locked then
-        self.lbl_status:SetText("Troca de skin bloqueada durante a partida.")
+    if locked and pending ~= nil then
+        self.lbl_status:SetText(pending == false and "Na fila: modelo padrão (entra entre partidas)."
+            or ("Na fila: " .. CardName(pending) .. " (entra entre partidas)."))
+    elseif locked then
+        self.lbl_status:SetText("Partida em andamento: a skin escolhida entra entre partidas.")
     elseif OutfitQueueBusy() then
         self.lbl_status:SetText("Carregando skin...")
     elseif list and #list > 1 and not UIGetChosenMDL() then

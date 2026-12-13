@@ -103,6 +103,7 @@ local function FindSkin(wsid, mdl)
 end
 
 local function RememberForNextJoin(entry)
+    if entry.temporary then return end -- teste do admin (TryOutfit) não vira a skin da próxima entrada
     local ok, encoded = pcall(json.encode, entry)
     if ok then util.SetPData("0", AUTOWEAR_KEY, encoded) end
 end
@@ -308,6 +309,28 @@ local function CardName(entry)
     return entry.title or MDLToUI(entry.mdl) or ("Skin " .. tostring(entry.wsid))
 end
 
+local function RemoveSkin(entry)
+    Derma_Query("Remover \"" .. CardName(entry) .. "\" do guarda-roupa?", "Guarda-roupa",
+        "Remover", function()
+            local _, index = FindSkin(entry.wsid, entry.mdl)
+            if not index then return end
+            table.remove(Skins(), index)
+            SaveSkins()
+            notification.AddLegacy("Skin removida do guarda-roupa.", NOTIFY_GENERIC, 3)
+        end,
+        "Cancelar")
+end
+
+-- X desenhado com linhas: a fonte Tahoma não tem o caractere ✕ e o botão aparecia vazio
+local function DrawCross(cx, cy, size, color)
+    surface.SetDrawColor(color)
+    local half = math.floor(size / 2)
+    for o = -1, 1 do
+        surface.DrawLine(cx - half + o, cy - half, cx + half + o, cy + half)
+        surface.DrawLine(cx - half + o, cy + half, cx + half + o, cy - half)
+    end
+end
+
 local function AddCard(grid, entry)
     local card = grid:Add("DButton")
     card:SetSize(S(150), S(190))
@@ -336,7 +359,11 @@ local function AddCard(grid, entry)
                 TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
         end
 
-        if pending == entry then
+        if IsSkinBlacklisted(entry.wsid) then
+            draw.RoundedBox(S(4), S(6), S(6), S(78), S(20), C.danger)
+            draw.SimpleText("BLOQUEADA", "HNSWardrobeSmall", S(45), S(16), C.text,
+                TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        elseif pending == entry then
             draw.RoundedBox(S(4), S(6), S(6), S(56), S(20), C.accent)
             draw.SimpleText("NA FILA", "HNSWardrobeSmall", S(34), S(16), C.background,
                 TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
@@ -352,7 +379,22 @@ local function AddCard(grid, entry)
 
     card.DoClick = function()
         surface.PlaySound("ui/buttonclickrelease.wav")
+        if IsSkinBlacklisted(entry.wsid) then
+            notification.AddLegacy("Essa skin foi bloqueada pela administração. Você pode removê-la do guarda-roupa.",
+                NOTIFY_ERROR, 5)
+            return
+        end
         WearSkin(entry)
+    end
+
+    -- botão direito: usar ou remover
+    card.DoRightClick = function()
+        local menu = DermaMenu()
+        if not IsSkinBlacklisted(entry.wsid) then
+            menu:AddOption("Usar", function() WearSkin(entry) end):SetIcon("icon16/user_suit.png")
+        end
+        menu:AddOption("Remover do guarda-roupa", function() RemoveSkin(entry) end):SetIcon("icon16/delete.png")
+        menu:Open()
     end
 
     local remove = vgui.Create("DButton", card)
@@ -362,19 +404,10 @@ local function AddCard(grid, entry)
     remove:SetTooltip("Remover do guarda-roupa")
     remove.Paint = function(self, w, h)
         draw.RoundedBox(S(4), 0, 0, w, h, self:IsHovered() and C.danger or Color(0, 0, 0, 190))
-        draw.SimpleText("✕", "HNSWardrobeSmall", w / 2, h / 2, C.text, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        DrawCross(w / 2, h / 2, math.floor(w * 0.4), C.text)
         return true
     end
-    remove.DoClick = function()
-        Derma_Query("Remover \"" .. CardName(entry) .. "\" do guarda-roupa?", "Guarda-roupa",
-            "Remover", function()
-                local _, index = FindSkin(entry.wsid, entry.mdl)
-                if not index then return end
-                table.remove(Skins(), index)
-                SaveSkins()
-            end,
-            "Cancelar")
-    end
+    remove.DoClick = function() RemoveSkin(entry) end
 end
 
 local PANEL = {}
@@ -398,6 +431,15 @@ function PANEL:Init()
     -- Dock(BOTTOM) empilha de baixo para cima
     self.btn_reset = FlatButton(left, "Voltar ao padrão", ResetSkin)
     self.btn_reset:Dock(BOTTOM)
+
+    self.btn_remove = FlatButton(left, "Remover do guarda-roupa", function()
+        local current = CurrentWorkshopOutfit()
+        local saved = current and FindSkin(current.download_path, current.mdl)
+        if saved then RemoveSkin(saved) end
+    end)
+    self.btn_remove:Dock(BOTTOM)
+    self.btn_remove:DockMargin(0, 0, 0, S(6))
+    self.btn_remove:SetVisible(false)
 
     self.btn_save = FlatButton(left, "Salvar skin", SaveCurrentSkin)
     self.btn_save.primary = true
@@ -596,6 +638,10 @@ function PANEL:Think()
 
     self.btn_save:SetEnabled(not locked and saveable ~= nil)
     self.btn_save.label = saved and "Atualizar skin salva" or "Salvar skin"
+    if self.btn_remove:IsVisible() ~= (saved ~= nil) then
+        self.btn_remove:SetVisible(saved ~= nil)
+        self.left:InvalidateLayout()
+    end
     self.btn_reset:SetEnabled(current ~= nil)
     self.wait = DownloadWait()
     if IsValid(self.btn_new) then self.btn_new:SetEnabled(not locked and self.wait <= 0) end
@@ -622,7 +668,7 @@ function PANEL:Think()
     elseif self.wait > 0 then
         self.lbl_status:SetText("Próxima troca de skin em " .. CooldownText(self.wait) .. ".")
     else
-        self.lbl_status:SetText("Clique numa skin para usar, ou em \"Nova skin\" para abrir a Oficina.")
+        self.lbl_status:SetText("Clique numa skin para usar. Para tirar do guarda-roupa, use o X ou o botão direito.")
     end
 end
 
@@ -640,4 +686,54 @@ function WardrobeOpen(parent)
     end
     wardrobe:SetVisible(true)
     return wardrobe
+end
+
+-- ============================================================
+-- Teste de skin pelo admin (aba Denúncias do painel do Sherlock HnS)
+-- TryOutfit veste a skin de outra pessoa sem salvar como "próxima entrada";
+-- UndoTryOutfit volta ao que o admin usava antes do primeiro teste.
+-- entry = { mdl, wsid, skin, bodygroup, dependency_manifest, title }
+-- ============================================================
+local before_try -- nil = sem teste; false = estava no padrão; tabela = skin anterior
+
+function TryingOutfit() return before_try ~= nil end
+
+function TryOutfit(entry)
+    if not istable(entry) or not tonumber(entry.wsid) or not isstring(entry.mdl) or entry.mdl == "" then
+        return false, "essa skin não é da Oficina (sem ID ou sem modelo)"
+    end
+    if IsSkinBlacklisted(entry.wsid) then return false, "essa skin está bloqueada; use a prévia" end
+
+    if before_try == nil then
+        local current = CurrentWorkshopOutfit()
+        before_try = current and {
+            mdl = current.mdl,
+            wsid = tonumber(current.download_path),
+            skin = current.skin or 0,
+            bodygroup = StringKeys(current.bodygroups),
+            dependency_manifest = current.dependency_manifest,
+            temporary = true,
+            v2 = true,
+        } or false
+    end
+
+    WearSkin({
+        mdl = entry.mdl,
+        wsid = tonumber(entry.wsid),
+        skin = tonumber(entry.skin) or 0,
+        bodygroup = StringKeys(entry.bodygroup),
+        dependency_manifest = entry.dependency_manifest,
+        title = entry.title,
+        temporary = true,
+        v2 = true,
+    })
+    return true
+end
+
+function UndoTryOutfit()
+    if before_try == nil then return false end
+    local previous = before_try
+    before_try = nil
+    if previous then WearSkin(previous) else ResetSkin() end
+    return true
 end

@@ -158,6 +158,12 @@ function NetData(pl, k, val)
 		end
 	end
 
+	-- skin bloqueada pela administração (sh_blacklist.lua)
+	if val and IsSkinBlacklisted(download_info) then
+		SkinBlacklistReject(pl, download_info)
+		return false
+	end
+
 	if hook.Run("CanOutfit", pl, mdl, download_info) == false then return false end
 
 	if val then

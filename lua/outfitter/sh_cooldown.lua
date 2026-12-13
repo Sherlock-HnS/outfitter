@@ -4,7 +4,7 @@
 -- limite só precisa segurar o spam entre rodadas.
 -- "Troca" = usar um addon de outfit diferente do atual. Mudar skin/bodygroup/modelo do mesmo addon,
 -- voltar ao padrão e a primeira skin de cada mapa (normalmente a salva, que carrega sozinha) são livres.
--- Quem está na whitelist do Outfitter não tem limite.
+-- Quem está na whitelist do Outfitter e os admins (que testam skins denunciadas) não têm limite.
 local Tag = 'outfitter'
 module(Tag, package.seeall)
 
@@ -39,6 +39,11 @@ end
 function CooldownText(seconds)
     seconds = math.ceil(seconds)
     return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
+end
+
+-- Sem limite de troca: lista de confiança e admins
+function CooldownExempt(pl)
+    return IsValid(pl) and (IsWhitelistedPlayer(pl) or pl:IsAdmin())
 end
 
 local function WaitMessage(wait)
@@ -81,7 +86,7 @@ if SERVER then
     end
 
     function SVCooldownCheck(pl, key)
-        if IsWhitelistedPlayer(pl) then return true end
+        if CooldownExempt(pl) then return true end
 
         local state = StateOf(pl)
         local wait = CooldownRemaining(state, key)
@@ -96,14 +101,14 @@ if SERVER then
     -- escolher outra skin, mostrava na própria tela e o servidor recusava.
     hook.Add("PlayerInitialSpawn", Tag .. "_cooldown_sync", function(pl)
         timer.Simple(3, function()
-            if not IsValid(pl) or IsWhitelistedPlayer(pl) then return end
+            if not IsValid(pl) or CooldownExempt(pl) then return end
             local state = states[pl:SteamID()]
             if state and state.key then Sync(pl, state) end
         end)
     end)
 
     function SVCooldownAccept(pl, key)
-        if IsWhitelistedPlayer(pl) then return end
+        if CooldownExempt(pl) then return end
 
         local state = StateOf(pl)
         CooldownStart(state, key)
@@ -115,8 +120,7 @@ if CLIENT then
     local mine = {}
 
     local function Exempt()
-        local pl = LocalPlayer()
-        return IsValid(pl) and IsWhitelistedPlayer(pl)
+        return CooldownExempt(LocalPlayer())
     end
 
     -- volta para a skin que o servidor tem (a que os outros veem)

@@ -12,8 +12,11 @@ Outfitter do **Sherlock HnS**: cada jogador usa uma skin de Workshop e **todos v
 | **Skin e bodygroups no payload** | O que vai ao servidor leva modelo, download, dependências, **skin e bodygroups**. Quem entra depois ou sai e volta da vista vê igual. |
 | **Reaplicação do modelo** | O cliente vigia quem tem outfit (4×/s). Se o servidor trocar o modelo (início/fim de partida, respawn, morte), o outfit volta com a skin e os bodygroups certos, sem esperar o jogador reentrar na PVS. |
 | **Trava durante a partida** | Troca de outfit durante a partida fica na fila e entra quando ela acaba. Skin/bodygroup do mesmo outfit usa `sherlockhns_lock_skin`. Usa `SherlockHNS.IsLive` do gamemode. |
-| **Limite de troca** | Uma troca de addon a cada `outfitter_change_cooldown` s (padrão 90). Skin/bodygroup do mesmo addon e voltar ao padrão são livres. |
+| **Limite de troca** | Uma troca de addon a cada `outfitter_change_cooldown` s (padrão 90). Skin/bodygroup do mesmo addon e voltar ao padrão são livres. Admins não têm limite (testam skins denunciadas). |
 | **Guarda-roupa** | Dentro do menu do Sherlock HnS (`GUIOpen(parent)`): skin atual, biblioteca salva, Oficina. O editor completo do original fica em "Opções avançadas". |
+| **Tirar do guarda-roupa** | X no canto do card, botão direito no card (Usar / Remover) ou "Remover do guarda-roupa" embaixo da skin atual. |
+| **Skins bloqueadas** | Admins bloqueiam um addon da Oficina para todos (`sh_blacklist.lua`): o servidor recusa, tira de quem já usa e nenhum cliente desenha ou baixa. No guarda-roupa aparece como BLOQUEADA. A listagem fica no painel admin do Sherlock HnS (Jogadores › Skins bloqueadas) e no console: `outfitter_blacklist_add <id ou link> [motivo]`, `outfitter_blacklist_remove <id>`, `outfitter_blacklist_list`. Dados em `data/outfitter_blacklist.json`. |
+| **Prévia e teste (admin)** | `outfitter.PreviewOutfit(wsid, mdl, deps, cb)` monta a skin sem vestir; `outfitter.TryOutfit(entry)` veste sem virar a skin da próxima entrada e `outfitter.UndoTryOutfit()` volta à anterior. Usados pela aba Denúncias do painel. |
 | **Corpo criado por pill** | `prop_ragdoll` criado por pill ganha a roupa do dono (`outfitter.SetRagdollOwner(rag, ply)` para marcar à mão). |
 | **Envio adiado** | Uma troca feita dentro do limite do servidor (14 s) é adiada, não perdida. |
 | **Lista de confiança** | Sem limite nem trava: SteamIDs de `outfitter_whitelist` e a equipe de fábrica. |

@@ -891,7 +891,9 @@ end)
 local function UICanStartChange(key, opengui)
 	local pl = LocalPlayer()
 	local reason
-	if IsOutfitChangeBlocked(pl) then
+	if IsSkinBlacklisted(key) then
+		reason = "Essa skin foi bloqueada pela administração do servidor."
+	elseif IsOutfitChangeBlocked(pl) then
 		reason = "Você não pode trocar de outfit durante a partida."
 	elseif not CanChangeSkinMidgame() and pl:OutfitInfo() then
 		reason = "Mid-game outfit changes are currently disabled by an admin. Remove your current outfit first (!outfit cancel) if you want to change it."
@@ -1255,6 +1257,10 @@ function coDoAutowear(saved)
 	local dependency_manifest = NormalizeDependencyManifest(t.dependency_manifest)
 
 	if not mdl then return end
+
+	if IsSkinBlacklisted(wsid) then
+		return UIError("Essa skin foi bloqueada pela administração do servidor.")
+	end
 
 	dbg("Autowearing", mdl, "from", wsid, "setbodygroupdata=", setbodygroupdata)
 

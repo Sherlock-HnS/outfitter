@@ -2,6 +2,7 @@
 -- runner com o código-fonte: o lua_shared não tem dofile.
 local function stub() end
 local blocked, saved, netdata = false, {}, {}
+local rejected
 local pl = {
     GetOutfitSuppress = function() return false end,
     Team = function() return 1 end,
@@ -37,6 +38,8 @@ outfitter = setmetatable({
     SVCooldownAccept = stub,
     PrecacheModel = stub,
     DependencyManifestID = stub,
+    IsSkinBlacklisted = function(dl) return dl == "proibida.dl" end,
+    SkinBlacklistReject = function(_, dl) rejected = dl end,
 }, { __index = _G })
 package.loaded.outfitter = outfitter
 util.IsModelLoaded = nil
@@ -71,6 +74,11 @@ blocked = true
 assert(send(nil) == true and saved.mdl == nil, "voltar ao padrão passa")
 assert(send("e") == false and pl.outfitter_queued == "e", "roupa nova depois de tirar vai para a fila")
 assert(send("d") == true and saved.mdl == "d", "a mesma roupa que tirou volta na hora")
+blocked = false
+
+-- skin bloqueada pela administração: recusada, nem entra na fila
+blocked = true
+assert(send("proibida") == false and rejected == "proibida.dl" and pl.outfitter_queued == nil, "skin bloqueada é recusada")
 blocked = false
 
 error("OK fila de skin", 0)

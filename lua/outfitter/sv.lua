@@ -216,6 +216,9 @@ function NetData(pl, k, val)
 
 	if not val then return true end
 
+	-- histórico de skins do jogador (sh_history.lua), consultado pela staff na ficha
+	if SkinHistoryRecord then SkinHistoryRecord(pl, mdl, download_info, skin, dependency_manifest, payload_bodygroups) end
+
 	if hook.Run("OutfitterCanSkin", pl) ~= false then
 		dbgn(8, "setskin", pl, skin)
 		pl:SetSkin(skin)

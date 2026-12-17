@@ -19,6 +19,21 @@ function CanChangeSkinMidgame()
 end
 
 -- ============================================================
+-- Conteúdo +18 (NSFW)
+-- O servidor decide para todos: com 0 nenhum cliente baixa nem mostra skin
+-- marcada como +18, mesmo com o `nsfw` do cliente ligado.
+-- ============================================================
+outfitter_allow_nsfw = CreateConVar(
+	"outfitter_allow_nsfw", "0",
+	{ FCVAR_ARCHIVE, FCVAR_NOTIFY, FCVAR_REPLICATED },
+	"Allow NSFW-rated workshop outfits for everyone (0 = blocked for all clients, ignoring their 'nsfw' setting)"
+)
+
+function ServerAllowsNSFW()
+	return outfitter_allow_nsfw:GetBool()
+end
+
+-- ============================================================
 -- Lista de confiança: sem limite de troca, sem trava de partida.
 -- Os SteamIDs de fábrica são da equipe do Sherlock HnS; para tirar
 -- ou acrescentar gente sem editar o código use `outfitter_whitelist`.

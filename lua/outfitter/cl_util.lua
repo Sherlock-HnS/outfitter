@@ -410,6 +410,9 @@ do
 	local nsfw = CreateClientConVar("nsfw", "1", true, true,
 		"Allow NSFW content (Steam can still block with text filter)")
 	function AllowNSFW()
+		-- o servidor manda: outfitter_allow_nsfw 0 bloqueia para todos (sh_hns.lua)
+		local sv = GetConVar("outfitter_allow_nsfw")
+		if not sv or not sv:GetBool() then return false end
 		return not IsSteamFilteringChat() and nsfw:GetBool()
 	end
 end

@@ -624,7 +624,10 @@ function PANEL:CreateSettingsPage(page)
 	end
 
 	local general = Form("#outfitter_set_general", true)
-	Check(general, "#outfitter_allownsfw", "nsfw", "#outfitter_allownsfwtip")
+	-- só aparece se o servidor liberar conteúdo +18 (outfitter_allow_nsfw)
+	if ServerAllowsNSFW() then
+		Check(general, "#outfitter_allownsfw", "nsfw", "#outfitter_allownsfwtip")
+	end
 	Check(general, "#outfitter_guesschands", Tag .. "_hands", "#outfitter_guesschandstip")
 	Check(general, "#outfitter_uisfx", Tag .. "_sounds", "#outfitter_uisfxtip")
 	Check(general, "#outfitter_dimgui", Tag .. "_gui_focusdim", "#outfitter_dimguitip")

@@ -16,6 +16,7 @@ Outfitter do **Sherlock HnS**: cada jogador usa uma skin de Workshop e **todos v
 | **Guarda-roupa** | Dentro do menu do Sherlock HnS (`GUIOpen(parent)`): skin atual, biblioteca salva, Oficina. O editor completo do original fica em "Opções avançadas". |
 | **Tirar do guarda-roupa** | X no canto do card, botão direito no card (Usar / Remover) ou "Remover do guarda-roupa" embaixo da skin atual. |
 | **Skins bloqueadas** | Admins bloqueiam um addon da Oficina para todos (`sh_blacklist.lua`): o servidor recusa, tira de quem já usa e nenhum cliente desenha ou baixa. No guarda-roupa aparece como BLOQUEADA. A listagem fica no painel admin do Sherlock HnS (Jogadores › Skins bloqueadas) e no console: `outfitter_blacklist_add <id ou link> [motivo]`, `outfitter_blacklist_remove <id>`, `outfitter_blacklist_list`. Dados em `data/outfitter_blacklist.json`. |
+| **Histórico de skins** | Toda skin que o servidor aceita entra no histórico do jogador (`sh_history.lua`): addon, modelo, skin, bodygroups, quantas vezes usou, primeira e última vez. Vale com o jogador offline. A staff vê pela ficha do jogador no painel do Sherlock HnS (botão **Histórico**, com **Baixar modelo** para quem não tem a skin) e pelo console: `outfitter_skin_history <steamid64>`. No cliente: `outfitter.RequestSkinHistory(steamid64, cb)` (admin) e `outfitter.HasOutfitModel(mdl)`. Até 60 skins por jogador em `data/outfitter_skin_history/<steamid64>.json`. |
 | **Prévia e teste (admin)** | `outfitter.PreviewOutfit(wsid, mdl, deps, cb)` monta a skin sem vestir; `outfitter.TryOutfit(entry)` veste sem virar a skin da próxima entrada e `outfitter.UndoTryOutfit()` volta à anterior. Usados pela aba Denúncias do painel. |
 | **Corpo criado por pill** | `prop_ragdoll` criado por pill ganha a roupa do dono (`outfitter.SetRagdollOwner(rag, ply)` para marcar à mão). |
 | **Envio adiado** | Uma troca feita dentro do limite do servidor (14 s) é adiada, não perdida. |
@@ -48,7 +49,7 @@ O repositório já traz as dependências (`lua/includes/modules`, `lua/gurl`), e
 ```bash
 python -m pip install lupa
 python tests/syntax.py   # todo .lua compila no LuaJIT
-python tests/run.py      # testes sem o GMod (payload, trava, limite de troca, fila, sincronia, ragdoll, visibilidade)
+python tests/run.py      # testes sem o GMod (payload, trava, limite de troca, fila, sincronia, ragdoll, visibilidade, histórico)
 ```
 
 Os testes rodam o código real do addon com uma API do GMod simulada. **Não substituem testar no jogo.**

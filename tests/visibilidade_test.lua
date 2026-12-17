@@ -94,6 +94,28 @@ end
 check(not gui_src:find('outfitter_maxsize', 1, true), 'gui não aumenta limite só para si')
 check(not gui_src:find('CreateBlocklistPage', 1, true), 'gui sem aba de lista de bloqueio')
 
+-- conteúdo +18 desligado pelo servidor (outfitter_allow_nsfw 0) mesmo com o `nsfw` do cliente ligado
+do
+    local ligado = setmetatable({ GetBool = function() return true end }, { __index = fakecvar })
+    local sv_val = false
+    env.CreateClientConVar = function() return ligado end
+    env.CreateConVar = function() return fakecvar end
+    env.GetConVar = function(name)
+        if name == 'outfitter_allow_nsfw' then
+            return setmetatable({ GetBool = function() return sv_val end }, { __index = fakecvar })
+        end
+        return fakecvar
+    end
+    run('lua/outfitter/cl_util.lua')
+    env.IsSteamFilteringChat = function() return false end
+    check(env.AllowNSFW() == false, 'servidor com outfitter_allow_nsfw 0 bloqueia +18 para todos')
+    check(env.IsTitleBlocked('skin NSFW', nil, '1'), 'título +18 bloqueado com o servidor em 0')
+    sv_val = true
+    check(env.AllowNSFW() == true, 'servidor em 1 devolve a escolha ao cliente')
+    env.GetConVar = function() return nil end
+    check(env.AllowNSFW() == false, 'sem a convar do servidor, +18 fica bloqueado')
+end
+
 local result = 'OK ' .. checks .. ' verificacoes'
 io.write(result, '\n')
 return result

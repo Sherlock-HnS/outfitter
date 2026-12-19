@@ -379,3 +379,21 @@ hook.Add("PlayerSlowThink", Tag, function(pl)
 		OnPlayerVisible(pl)
 	end
 end)
+
+-- A skin vestida sozinha ao entrar (autowear) podia nunca chegar ao servidor: o envio sai logo
+-- após o InitPostEntity, quando o servidor ainda pode descartá-lo. Sem confirmação a skin só
+-- aparecia depois de trocar para outra e voltar. Depois do autowear confere se o servidor
+-- tem a minha roupa (GetNetData volta o que ele replicou) e manda de novo se não tiver.
+local VERIFY_TIMER = Tag .. "_verify_broadcast"
+function VerifyBroadcastAfterAutowear()
+	local tries = 0
+	timer.Create(VERIFY_TIMER, 6, 4, function()
+		tries = tries + 1
+		local pl = LocalPlayer()
+		if not IsValid(pl) then return end
+		if not pl:OutfitInfo() then return timer.Remove(VERIFY_TIMER) end
+		if pl:GetNetData(NTag) ~= nil then return timer.Remove(VERIFY_TIMER) end
+		dbg("VerifyBroadcast", "servidor sem a minha roupa, reenviando", tries)
+		BroadcastMyOutfit()
+	end)
+end

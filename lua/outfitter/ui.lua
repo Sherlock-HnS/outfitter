@@ -1371,6 +1371,7 @@ function coDoAutowear(saved)
 		RequestSkin(skin)
 	end
 	BroadcastMyOutfit()
+	VerifyBroadcastAfterAutowear()
 
 	return true
 end

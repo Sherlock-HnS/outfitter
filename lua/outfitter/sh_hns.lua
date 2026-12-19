@@ -112,12 +112,6 @@ local function InMatch()
 	return IsLive()
 end
 
--- true = entre partidas (espera ou intervalo), ou sem o gamemode. Usado pelo cliente para aplicar
--- a skin de todos mesmo fora do PVS (cl.lua).
-function IsBetweenMatchesNow()
-	return not InMatch()
-end
-
 -- Joga a partida agora: runner ou killer com a partida no ar (espectador e menu ficam livres)
 local function PlaysLiveMatch(pl)
 	if not IsLive() then return false end

@@ -380,16 +380,20 @@ hook.Add("PlayerSlowThink", Tag, function(pl)
 	end
 end)
 
--- Sem partida todo mundo fica parado no menu/câmera e ninguém entra no PVS de ninguém, então
--- OnPlayerVisible nunca rodava e a skin dos outros só aparecia quando a partida começava.
--- Entre partidas aplica o outfit de quem está fora do PVS também (OnPlayerVisible só age
--- quando o payload mudou, então o custo é uma comparação por jogador).
-timer.Create(Tag .. "_between_matches_sync", 1, 0, function()
-	if not IsBetweenMatchesNow or not IsBetweenMatchesNow() then return end
-	local me = LocalPlayer()
-	for _, pl in player.Iterator() do
-		if pl ~= me and IsValid(pl) and not pl:InPVS() then
-			OnPlayerVisible(pl)
-		end
-	end
-end)
+-- A skin vestida sozinha ao entrar (autowear) podia nunca chegar ao servidor: o envio sai logo
+-- após o InitPostEntity, quando o servidor ainda pode descartá-lo. Sem confirmação a skin só
+-- aparecia depois de trocar para outra e voltar. Depois do autowear confere se o servidor
+-- tem a minha roupa (GetNetData volta o que ele replicou) e manda de novo se não tiver.
+local VERIFY_TIMER = Tag .. "_verify_broadcast"
+function VerifyBroadcastAfterAutowear()
+	local tries = 0
+	timer.Create(VERIFY_TIMER, 6, 4, function()
+		tries = tries + 1
+		local pl = LocalPlayer()
+		if not IsValid(pl) then return end
+		if not pl:OutfitInfo() then return timer.Remove(VERIFY_TIMER) end
+		if pl:GetNetData(NTag) ~= nil then return timer.Remove(VERIFY_TIMER) end
+		dbg("VerifyBroadcast", "servidor sem a minha roupa, reenviando", tries)
+		BroadcastMyOutfit()
+	end)
+end

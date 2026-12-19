@@ -385,7 +385,7 @@ end)
 -- Entre partidas aplica o outfit de quem está fora do PVS também (OnPlayerVisible só age
 -- quando o payload mudou, então o custo é uma comparação por jogador).
 timer.Create(Tag .. "_between_matches_sync", 1, 0, function()
-	if not IsBetweenMatchesNow() then return end
+	if not IsBetweenMatchesNow or not IsBetweenMatchesNow() then return end
 	local me = LocalPlayer()
 	for _, pl in player.Iterator() do
 		if pl ~= me and IsValid(pl) and not pl:InPVS() then

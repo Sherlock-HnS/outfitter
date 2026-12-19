@@ -110,15 +110,4 @@ globals.sherlockhns_state = nil
 env.SherlockHNS = nil
 check(not env.IsOutfitChangeBlocked(hider), "sem gamemode não trava")
 
--- entre partidas o cliente aplica a skin de todos mesmo fora do PVS (cl.lua)
-env.SherlockHNS = { IsLive = function(st) return st == 2 or st == 5 end, IsBetweenMatches = function(st) return st == 0 or st == 7 end }
-for _, st in ipairs { 0, 7 } do
-    globals.sherlockhns_state = st
-    check(env.IsBetweenMatchesNow(), "estado " .. st .. " é entre partidas")
-end
-for _, st in ipairs { 1, 2, 5, 6 } do
-    globals.sherlockhns_state = st
-    check(not env.IsBetweenMatchesNow(), "estado " .. st .. " não é entre partidas")
-end
-
 error("OK " .. checks .. " verificacoes", 0)

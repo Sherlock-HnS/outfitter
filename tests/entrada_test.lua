@@ -210,4 +210,35 @@ do
     check(#sent == 2, "depois do intervalo responde de novo")
 end
 
+-- ===== skin automática: o envio não depende do que vem depois de vestir =====
+do
+    local env = newenv()
+    env.SERVER, env.CLIENT = false, true
+    env.hook = { Add = stub, Run = stub }
+    env.timer = { Create = stub, Simple = stub, Remove = stub, Exists = stub, Destroy = stub }
+    env.FindMetaTable = function() return {} end
+    local me = {}
+    env.LocalPlayer = function() return me end
+    load_in(env, "lua/outfitter/ui.lua")
+
+    local order = {}
+    local function mark(name) return function() order[#order + 1] = name end end
+    env.co = { sleep = stub }
+    env.IsSkinBlacklisted = stub
+    env.NormalizeDependencyManifest = stub
+    env.SetUIFetching = stub
+    env.coFetchWS = function() return "content/4000/1/a.gma" end
+    env.file = { Exists = function() return true end }
+    env.IsUGCFilePath = function() return true end
+    env.UISetSilentApplyModel = stub
+    env.OnChangeOutfit = mark("veste")
+    env.BroadcastMyOutfit = mark("envia")
+    env.VerifyBroadcastAfterAutowear = mark("confere")
+    env.GMAPlayerModels = function() error("addon estranho") end
+
+    local ok = pcall(env.coDoAutowear, { mdl = "a.mdl", wsid = 1 })
+    check(not ok, "o erro simulado depois de vestir acontece")
+    check(table.concat(order, ",") == "veste,envia,confere", "a skin já foi enviada ao servidor")
+end
+
 error("OK " .. checks .. " verificacoes", 0)

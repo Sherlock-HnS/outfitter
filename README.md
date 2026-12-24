@@ -9,6 +9,8 @@ Outfitter do **Sherlock HnS**: cada jogador usa uma skin de Workshop e **todos v
 | Recurso | Como funciona |
 |---|---|
 | **Skins visíveis para todos** | Sem "só amigos", distância, desligar o Outfitter, lista de bloqueio ou limite de tamanho por jogador. Dependências (texturas) sempre montadas; limite único de 250 MB. O bloqueio de conteúdo +18 continua. |
+| **Quem entra vê e é visto** | A primeira skin de cada conexão (a salva, que veste sozinha) aparece para todos na hora, mesmo com a partida no ar (`outfitter_allow_entry_skin 0` desliga). O cliente confere a skin de todos a cada segundo, então um aviso que chegou durante o carregamento não se perde. |
+| **Nova tentativa** | Download ou montagem da skin de outra pessoa que falha é tentado de novo em 20 s, 1 min e 3 min. Skin bloqueada ou grande demais não repete. |
 | **Skin e bodygroups no payload** | O que vai ao servidor leva modelo, download, dependências, **skin e bodygroups**. Quem entra depois ou sai e volta da vista vê igual. |
 | **Reaplicação do modelo** | O cliente vigia quem tem outfit (4×/s). Se o servidor trocar o modelo (início/fim de partida, respawn, morte), o outfit volta com a skin e os bodygroups certos, sem esperar o jogador reentrar na PVS. |
 | **Trava durante a partida** | Troca de outfit durante a partida fica na fila e entra quando ela acaba. Skin/bodygroup do mesmo outfit usa `sherlockhns_lock_skin`. Usa `SherlockHNS.IsLive` do gamemode. |
@@ -33,7 +35,7 @@ O Outfitter só **lê** o estado do gamemode; nada precisa ser chamado:
 - `outfitter.IsOutfitChangeBlocked(ply)` / `outfitter.IsSkinChangeBlocked(ply)`: para o menu avisar antes de abrir.
 - O modelo padrão do gamemode **não pode** ser reaplicado à toa: o servidor só deve chamar `SetModel` quando o modelo muda de fato (o Outfitter reforça o modelo no cliente e reaplica quando o servidor o troca, mas um `SetModel` repetido gera atualização desnecessária).
 
-Servidor: `outfitter_lock_outfit` (só vale enquanto o gamemode não publica a opção `sherlockhns_lock_outfit` do painel admin), `outfitter_allow_midgame_skin`, `outfitter_change_cooldown`, `outfitter_whitelist`, `outfitter_trust_hardcoded_whitelist`, `outfitter_allow_nsfw` (padrão 0: skin +18 bloqueada para todos, e a opção "Permitir NSFW" some do menu do cliente; 1 devolve a escolha a cada jogador).
+Servidor: `outfitter_lock_outfit` (só vale enquanto o gamemode não publica a opção `sherlockhns_lock_outfit` do painel admin), `outfitter_allow_midgame_skin`, `outfitter_allow_entry_skin`, `outfitter_change_cooldown`, `outfitter_whitelist`, `outfitter_trust_hardcoded_whitelist`, `outfitter_allow_nsfw` (padrão 0: skin +18 bloqueada para todos, e a opção "Permitir NSFW" some do menu do cliente; 1 devolve a escolha a cada jogador).
 
 ## Instalação e publicação
 

@@ -152,6 +152,16 @@ end)
 
 local Player = FindMetaTable("Player")
 
+-- Reenvia o valor guardado deste jogador só para `target` (quem acabou de carregar).
+function Player:SendNetData(key, target)
+    local id = lookup[self] or self:UserID()
+    local value = Get(id, key)
+    if value == nil then return false end
+
+    ReplicateData(id, key, value, target)
+    return true
+end
+
 function Player:SetNetData(key, value)
     local id = lookup[self]
     if not id then

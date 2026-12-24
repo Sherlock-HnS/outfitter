@@ -1345,6 +1345,11 @@ function coDoAutowear(saved)
 	-- returns instantly, but should be instant anyway
 	OnChangeOutfit(LocalPlayer(), mdl, chosen_download_info, tonumber(skin) or 0, istable(bodygroup) and bodygroup or nil, dependency_manifest)
 
+	-- Manda ao servidor antes de arrumar lista de modelos, mãos e bodygroups: um erro ali
+	-- matava a corrotina e a skin ficava só na tela de quem usa.
+	BroadcastMyOutfit()
+	VerifyBroadcastAfterAutowear()
+
 	if skip_additional_checks then
 		mdls, extramodelinfos = GMAPlayerModels(mount_path)
 	end
@@ -1370,8 +1375,6 @@ function coDoAutowear(saved)
 		LocalPlayer().outfitter_skin = skin
 		RequestSkin(skin)
 	end
-	BroadcastMyOutfit()
-	VerifyBroadcastAfterAutowear()
 
 	return true
 end

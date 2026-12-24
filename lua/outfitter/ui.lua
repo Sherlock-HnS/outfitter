@@ -770,6 +770,7 @@ function UICancelAll()
 	chosen_dependency_manifest = nil
 
 	RemoveOutfit()
+	ClearAutowearSilently() -- quem voltou ao padrão não recebe a skin antiga na troca de mapa
 	EnforceHands()
 	UIClearBodyGroupData()
 	UIClearSkin()
@@ -852,6 +853,7 @@ function UIChangeModelToID(n, opengui)
 	OnChangeOutfit(LocalPlayer(), mdl.Name, chosen_download_info, 0, nil, chosen_dependency_manifest)
 	-- Manda para o servidor na hora, para todos verem a skin sem precisar "salvar" antes.
 	BroadcastMyOutfit()
+	RememberChosenOutfit(mdl.Name, chosen_download_info, chosen_dependency_manifest)
 	dbg("EnforceHands?", ShouldHands(), n, mdllist[2] == nil, handslist, handslist and handslist[1])
 	if n == 1 and nil == mdllist[2] and handslist and next(handslist) ~= nil and ShouldHands() then
 		local _, entry = next(handslist)
@@ -1151,6 +1153,22 @@ function UIChoseHTTPGMA(download_info, opengui)
 end
 
 -- autowear --
+
+-- A skin escolhida volta sozinha depois de trocar de mapa ou reconectar. Antes só voltava a que
+-- foi salva no guarda-roupa ou no autowear: a escolhida direto na Oficina sumia na troca de mapa.
+function RememberChosenOutfit(mdl, wsid, dependency_manifest)
+	if not tonumber(wsid) then return end -- o autowear só sabe baixar da Oficina
+	util.SetPData("0", Tag .. '_autowear', json.encode({
+		mdl = mdl,
+		wsid = tonumber(wsid),
+		skin = 0,
+		dependency_manifest = dependency_manifest,
+	}))
+end
+
+function ClearAutowearSilently()
+	util.RemovePData("0", Tag .. '_autowear')
+end
 
 
 

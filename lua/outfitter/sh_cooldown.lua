@@ -1,7 +1,6 @@
 -- sh_cooldown.lua
--- Limite de troca de skin: uma troca a cada outfitter_change_cooldown segundos (padrão 1:30).
--- A troca já fica bloqueada durante a partida (sherlockhns_lock_skin), então o
--- limite só precisa segurar o spam entre rodadas.
+-- Limite de troca de skin: uma troca a cada outfitter_change_cooldown segundos.
+-- Desligado por padrão (0): a skin pode ser trocada a qualquer momento.
 -- "Troca" = usar um addon de outfit diferente do atual. Mudar skin/bodygroup/modelo do mesmo addon,
 -- voltar ao padrão e a primeira skin de cada mapa (normalmente a salva, que carrega sozinha) são livres.
 -- Quem está na whitelist do Outfitter e os admins (que testam skins denunciadas) não têm limite.
@@ -11,8 +10,8 @@ module(Tag, package.seeall)
 local NET = "outfitter_cooldown"
 local NTag = 'OF' -- payload do outfit (net.lua)
 
-local COOLDOWN_DEFAULT = "90"
-local COOLDOWN_OLD_DEFAULT = "600"
+local COOLDOWN_DEFAULT = "0"
+local COOLDOWN_OLD_DEFAULTS = { ["600"] = true, ["90"] = true }
 
 outfitter_change_cooldown = CreateConVar(
     "outfitter_change_cooldown", COOLDOWN_DEFAULT,
@@ -53,14 +52,14 @@ end
 if SERVER then
     util.AddNetworkString(NET)
 
-    -- A convar é FCVAR_ARCHIVE: servidores que já rodaram a versão antiga
-    -- guardaram o padrão de 10 minutos e continuariam com ele. Migra uma única
-    -- vez; se o admin escolher 600 de novo depois disso, o valor fica.
+    -- A convar é FCVAR_ARCHIVE: servidores que já rodaram uma versão antiga
+    -- guardaram o padrão dela (10 minutos ou 1:30) e continuariam com ele. Migra
+    -- uma única vez; se o admin escolher um desses valores depois disso, fica.
     -- Roda depois do server.cfg, quando o valor arquivado já foi carregado.
-    local MIGRATION_FILE = "outfitter_cooldown_v2.txt"
+    local MIGRATION_FILE = "outfitter_cooldown_v3.txt"
     hook.Add("InitPostEntity", Tag .. "_cooldown_migrate", function()
         if file.Exists(MIGRATION_FILE, "DATA") then return end
-        if outfitter_change_cooldown:GetString() == COOLDOWN_OLD_DEFAULT then
+        if COOLDOWN_OLD_DEFAULTS[outfitter_change_cooldown:GetString()] then
             RunConsoleCommand("outfitter_change_cooldown", COOLDOWN_DEFAULT)
         end
         file.Write(MIGRATION_FILE, "1")

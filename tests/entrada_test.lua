@@ -177,4 +177,37 @@ do
     check(changed.outfitter_nvar == "v2", "se trocou de skin no meio, a tentativa antiga não faz nada")
 end
 
+-- ===== quem termina de carregar pede as skins de quem já estava =====
+do
+    local env = newenv()
+    env.SERVER, env.CLIENT = true, false
+    local receivers, sent, now = {}, {}, 100
+    env.net = setmetatable({ Receive = function(name, fn) receivers[name] = fn end },
+        { __index = function() return stub end })
+    env.util = noop
+    env.hook, env.concommand, env.cvars, env.resource, env.timer =
+        { Add = stub, Run = stub }, noop, noop, noop, noop
+    env.game = { IsDedicated = function() return true end, SinglePlayer = function() return false end }
+    local cvar = { GetBool = function() return false end }
+    env.CreateConVar = function() return cvar end
+    env.GetConVar = function() return cvar end
+    env.FindMetaTable = function() return {} end
+    env.CurTime = function() return now end
+    local function newpl(name)
+        return { SendNetData = function(_, key, target) sent[#sent + 1] = name .. ">" .. target.name .. ":" .. key end,
+            name = name }
+    end
+    local me, ana = newpl("eu"), newpl("ana")
+    env.player = { Iterator = function() return ipairs({ me, ana }) end }
+    load_in(env, "lua/outfitter/sv.lua")
+
+    receivers.outfitter_sync(0, me)
+    check(#sent == 1 and sent[1] == "ana>eu:OF", "o servidor reenvia a skin dos outros para quem pediu")
+    receivers.outfitter_sync(0, me)
+    check(#sent == 1, "pedidos seguidos são ignorados")
+    now = now + 10
+    receivers.outfitter_sync(0, me)
+    check(#sent == 2, "depois do intervalo responde de novo")
+end
+
 error("OK " .. checks .. " verificacoes", 0)

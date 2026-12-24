@@ -183,6 +183,34 @@ timer.Create(Tag .. "_resync", 1, 0, function()
 	end
 end)
 
+-- Pede ao servidor as skins de quem já estava nele: o envio feito na entrada pode ter chegado
+-- antes de o cliente estar pronto. Repete caso o primeiro pedido pegue o servidor ocupado.
+local SYNC_AT = { 2, 15, 45 }
+
+function RequestOutfitSync()
+	net.Start("outfitter_sync")
+	net.SendToServer()
+end
+
+hook.Add("InitPostEntity", Tag .. "_sync", function()
+	for _, delay in next, SYNC_AT do
+		timer.Simple(delay, RequestOutfitSync)
+	end
+end)
+
+-- Diagnóstico: o que este cliente sabe da skin de cada um.
+concommand.Add("outfitter_status", function()
+	MsgN("[Outfitter] alto desempenho: ", tostring(IsHighPerf()), " | failsafe: ", tostring(IsFailsafe()))
+	for _, pl in player.Iterator() do
+		local val = pl:GetNetData(NTag)
+		local mdl, download_info = pl:OutfitInfo()
+		local err = pl.outfitter_last_error
+		MsgN(("%s | servidor: %s | skin: %s (%s) | modelo na tela: %s | erro: %s"):format(
+			pl:Nick(), val and "enviou" or "nada", tostring(mdl or "nenhuma"), tostring(download_info or "-"),
+			tostring(pl:GetModel()), err and tostring(err.error) or "-"))
+	end
+end, nil, "Show what this client knows about every player's outfit")
+
 local function OnPlayerPVS(pl, inpvs)
 	if inpvs == false then return end
 	OnPlayerInPVS(pl)

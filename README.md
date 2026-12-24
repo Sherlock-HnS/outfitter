@@ -10,6 +10,7 @@ Outfitter do **Sherlock HnS**: cada jogador usa uma skin de Workshop e **todos v
 |---|---|
 | **Skins visíveis para todos** | Sem "só amigos", distância, desligar o Outfitter, lista de bloqueio ou limite de tamanho por jogador. Dependências (texturas) sempre montadas; limite único de 250 MB. O bloqueio de conteúdo +18 continua. |
 | **Quem entra vê e é visto** | A primeira skin de cada conexão (a salva, que veste sozinha) aparece para todos na hora, mesmo com a partida no ar (`outfitter_allow_entry_skin 0` desliga). O cliente confere a skin de todos a cada segundo, então um aviso que chegou durante o carregamento não se perde. |
+| **Pedido de sincronia** | Quem termina de carregar pede ao servidor as skins de quem já estava nele. `outfitter_status` no console mostra o que o cliente sabe da skin de cada jogador. |
 | **Nova tentativa** | Download ou montagem da skin de outra pessoa que falha é tentado de novo em 20 s, 1 min e 3 min. Skin bloqueada ou grande demais não repete. |
 | **Skin e bodygroups no payload** | O que vai ao servidor leva modelo, download, dependências, **skin e bodygroups**. Quem entra depois ou sai e volta da vista vê igual. |
 | **Reaplicação do modelo** | O cliente vigia quem tem outfit (4×/s). Se o servidor trocar o modelo (início/fim de partida, respawn, morte), o outfit volta com a skin e os bodygroups certos, sem esperar o jogador reentrar na PVS. |

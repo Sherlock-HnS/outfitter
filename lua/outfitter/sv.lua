@@ -1,6 +1,7 @@
 local Tag = 'outfitter'
 local NTag = 'OF'
 local NTagSkin = 'OFSkin'
+local NET_SYNC = 'outfitter_sync'
 
 
 module(Tag, package.seeall)
@@ -252,6 +253,20 @@ function ApplyQueuedOutfits()
 end
 
 timer.Create(Tag .. "_queued", 1, 0, ApplyQueuedOutfits)
+
+-- O envio das skins no PlayerInitialSpawn acontece com o cliente ainda carregando e não há
+-- garantia de que chegue. Quem termina de carregar pede de novo (net.lua).
+local SYNC_GAP = 5
+
+util.AddNetworkString(NET_SYNC)
+net.Receive(NET_SYNC, function(len, pl)
+	if not IsValid(pl) or (pl.outfitter_sync_next or 0) > CurTime() then return end
+	pl.outfitter_sync_next = CurTime() + SYNC_GAP
+
+	for _, other in player.Iterator() do
+		if other ~= pl then other:SendNetData(NTag, pl) end
+	end
+end)
 
 local SKIN_GAP = 0.25
 

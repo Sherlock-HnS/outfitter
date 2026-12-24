@@ -133,6 +133,40 @@ function OnChangeOutfit(pl, ...)
 	pl:SetWantOutfit(...)
 end
 
+-- Download ou montagem que falha (Steam instável, tempo esgotado) deixava o jogador com o
+-- modelo padrão na tela de quem falhou até ele trocar de skin. Tenta de novo algumas vezes.
+local RETRY_DELAYS = { 20, 60, 180 }
+local RETRY_NEVER = {
+	["blocked title"] = true, oversize = true, banned = true,
+	undownloadable = true, nomdls = true,
+}
+
+function ScheduleOutfitRetry(pl, download_info, err)
+	if pl == LocalPlayer() or RETRY_NEVER[err] then return end
+
+	local val = pl.outfitter_nvar
+	if not val then return end
+
+	local state = pl.outfitter_retry
+	if not state or state.val ~= val then
+		state = { val = val, tries = 0 }
+		pl.outfitter_retry = state
+	end
+
+	local delay = RETRY_DELAYS[state.tries + 1]
+	if not delay then return end
+	state.tries = state.tries + 1
+
+	dbg("ScheduleOutfitRetry", pl, download_info, err, "nova tentativa em", delay, "s")
+	timer.Simple(delay, function()
+		-- saiu, trocou de skin ou já vestiu por outro caminho: nada a fazer
+		if not IsValid(pl) or pl.outfitter_nvar ~= val or pl.outfitter_mdl then return end
+
+		if tonumber(download_info) then ResetWS(download_info) end
+		pl.outfitter_nvar = nil -- o resync (net.lua) aplica de novo
+	end)
+end
+
 function ChangeOutfitThread(pl)
 	pl.outfitter_changing = true
 	pl.outfitter_last_error = nil
@@ -259,6 +293,7 @@ function ChangeOutfitThreadWorker(pl, hash)
 
 	------------ TIME PASSES ONLY HERE -------------
 	local ok, err = AcquireAssets(download_info, pl, mdl, dependency_manifest)
+	local acquire_failed = not ok and (err or "unknown")
 	if not ok then
 		dbg("DoChangeOutfit", "NeedWS failed", err, "continuing...", pl, mdl, download_info)
 		if err == 'oversize' then
@@ -289,6 +324,7 @@ function ChangeOutfitThreadWorker(pl, hash)
 	if not HasMDL(mdl) then
 		dbg("DoChangeOutfit", "HasMDL()=false", pl, mdl, download_info)
 		RESET(pl)
+		if acquire_failed then ScheduleOutfitRetry(pl, download_info, acquire_failed) end
 		return false, "mdl"
 	end
 

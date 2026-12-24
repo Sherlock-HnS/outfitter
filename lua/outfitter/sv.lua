@@ -166,7 +166,10 @@ function NetData(pl, k, val)
 
 	if hook.Run("CanOutfit", pl, mdl, download_info) == false then return false end
 
-	if val then
+	-- primeira skin desta conexão (a salva, que veste sozinha ao entrar): não espera o fim da partida
+	local is_entry = val ~= nil and not pl.outfitter_entry_done and AllowEntrySkin()
+
+	if val and not is_entry then
 		-- Troca de outfit durante a partida: fica na fila e entra quando ela acabar (ApplyQueuedOutfits).
 		-- Mesmo outfit com outra skin/bodygroup não é troca de outfit; a skin tem a própria trava.
 		-- Quem voltou ao padrão no meio da partida compara com a roupa que tirou: sem isso
@@ -185,7 +188,7 @@ function NetData(pl, k, val)
 	end
 
 	local skin = payload_skin or pl.outfitter_skin or 0
-	if val and skin ~= (pl.outfitter_skin or 0) and IsSkinChangeBlocked(pl) then
+	if val and not is_entry and skin ~= (pl.outfitter_skin or 0) and IsSkinChangeBlocked(pl) then
 		skin = pl.outfitter_skin or 0
 	end
 
@@ -205,6 +208,7 @@ function NetData(pl, k, val)
 
 	if val then
 		pl.outfitter_last_worn = nil
+		pl.outfitter_entry_done = true
 	else
 		local old_mdl, old_download = pl:OutfitInfo()
 		if old_mdl then pl.outfitter_last_worn = { old_mdl, old_download } end

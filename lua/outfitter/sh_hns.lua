@@ -19,6 +19,22 @@ function CanChangeSkinMidgame()
 end
 
 -- ============================================================
+-- Skin de entrada
+-- Quem entra com a partida no ar tinha a skin salva presa na fila: via em si mesmo, mas
+-- os outros viam o modelo padrão até a partida acabar. A primeira skin de cada conexão
+-- passa direto pela trava; as trocas seguintes continuam indo para a fila.
+-- ============================================================
+outfitter_allow_entry_skin = CreateConVar(
+	"outfitter_allow_entry_skin", "1",
+	{ FCVAR_ARCHIVE, FCVAR_NOTIFY },
+	"Show a player's first outfit of the connection right away, even during a match (0 = queue it too)"
+)
+
+function AllowEntrySkin()
+	return outfitter_allow_entry_skin:GetBool()
+end
+
+-- ============================================================
 -- Conteúdo +18 (NSFW)
 -- O servidor decide para todos: com 0 nenhum cliente baixa nem mostra skin
 -- marcada como +18, mesmo com o `nsfw` do cliente ligado.

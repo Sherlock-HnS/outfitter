@@ -36,6 +36,7 @@ outfitter = setmetatable({
     SanityCheckNData = stub,
     SVCooldownCheck = function() return true end,
     SVCooldownAccept = stub,
+    AllowEntrySkin = function() return false end,
     PrecacheModel = stub,
     DependencyManifestID = stub,
     IsSkinBlacklisted = function(dl) return dl == "proibida.dl" end,

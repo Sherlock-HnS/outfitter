@@ -132,6 +132,7 @@ function OnPlayerVisible(pl, initial_sendings)
 		if not mdl then
 			dbge("OnPlayerVisible", "DecodeOutfitterPayload failed", pl, download_info)
 			pl.outfitter_nvar = nil
+			pl.outfitter_baddata = new -- o resync não repete o mesmo erro a cada segundo
 			return
 		end
 
@@ -163,6 +164,22 @@ hook.Add("NetworkEntityCreated", Tag, function(ent)
 	elseif ent:GetClass() == "prop_ragdoll" then
 		-- corpo criado por pill/addon no servidor (ver sv.lua)
 		WatchServerRagdoll(ent)
+	end
+end)
+
+-- Os dados de um jogador podem chegar antes da entidade dele, ou enquanto o cliente ainda
+-- carrega (modo de alto desempenho até o primeiro frame). Nesses casos o evento era perdido e
+-- a pessoa ficava com o modelo padrão até trocar de skin ou sair e voltar da vista. Confere
+-- todo segundo, inclusive fora da vista; sem mudança no payload não faz nada.
+timer.Create(Tag .. "_resync", 1, 0, function()
+	local me = LocalPlayer()
+	if not IsValid(me) then return end
+
+	for _, pl in player.Iterator() do
+		if pl ~= me then
+			local val = pl:GetNetData(NTag)
+			if val == nil or val ~= pl.outfitter_baddata then OnPlayerVisible(pl) end
+		end
 	end
 end)
 

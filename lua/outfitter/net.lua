@@ -139,6 +139,11 @@ function OnPlayerVisible(pl, initial_sendings)
 		if hook.Run("CanOutfit", pl, mdl, download_info) == false then return end
 	end
 
+	-- Diagnóstico: sem isto não dá para saber, do lado de quem vê, por que a skin de alguém sumiu.
+	if not new and old and pl ~= me then
+		MsgN("[Outfitter] o servidor tirou a skin de ", tostring(pl))
+	end
+
 	pl.outfitter_nvar = new
 
 	hook.Run("CouldOutfit", pl, mdl, download_info)

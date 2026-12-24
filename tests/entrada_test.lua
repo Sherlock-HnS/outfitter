@@ -241,4 +241,35 @@ do
     check(table.concat(order, ",") == "veste,envia,confere", "a skin já foi enviada ao servidor")
 end
 
+-- ===== a skin escolhida volta depois da troca de mapa =====
+do
+    local env = newenv()
+    env.SERVER, env.CLIENT = false, true
+    env.hook = { Add = stub, Run = stub }
+    env.timer = { Create = stub, Simple = stub, Remove = stub, Exists = stub, Destroy = stub }
+    env.FindMetaTable = function() return {} end
+    local me = { SetBodyGroupData = stub }
+    env.LocalPlayer = function() return me end
+    load_in(env, "lua/outfitter/ui.lua")
+
+    local pdata, saved = {}, nil
+    env.util = {
+        SetPData = function(_, k, v) pdata[k] = v end,
+        RemovePData = function(_, k) pdata[k] = nil end,
+    }
+    env.json = { encode = function(t) saved = t return "salva" end }
+
+    env.RememberChosenOutfit("a.mdl", "123")
+    local key = next(pdata)
+    check(key and saved.mdl == "a.mdl" and saved.wsid == 123, "a skin escolhida fica guardada")
+    env.RememberChosenOutfit("b.mdl", "https://exemplo/b.gma")
+    check(saved.mdl == "a.mdl", "link direto não sobrescreve: o autowear só baixa da Oficina")
+
+    env.co = { make = stub }
+    for _, name in next, { "UIMsg", "RemoveOutfit", "EnforceHands", "UIStateChanged", "RequestSkin" } do env[name] = stub end
+    env.L = stub
+    env.UICancelAll()
+    check(pdata[key] == nil, "voltar ao padrão apaga a skin guardada")
+end
+
 error("OK " .. checks .. " verificacoes", 0)

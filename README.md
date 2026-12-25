@@ -14,8 +14,8 @@ Outfitter do **Sherlock HnS**: cada jogador usa uma skin de Workshop e **todos v
 | **Nova tentativa** | Download ou montagem da skin de outra pessoa que falha é tentado de novo em 20 s, 1 min e 3 min. Skin bloqueada ou grande demais não repete. |
 | **Skin e bodygroups no payload** | O que vai ao servidor leva modelo, download, dependências, **skin e bodygroups**. Quem entra depois ou sai e volta da vista vê igual. |
 | **Reaplicação do modelo** | O cliente vigia quem tem outfit (4×/s). Se o servidor trocar o modelo (início/fim de partida, respawn, morte), o outfit volta com a skin e os bodygroups certos, sem esperar o jogador reentrar na PVS. |
-| **Trava durante a partida** | Troca de outfit durante a partida fica na fila e entra quando ela acaba. Skin/bodygroup do mesmo outfit usa `sherlockhns_lock_skin`. Usa `SherlockHNS.IsLive` do gamemode. |
-| **Limite de troca** | Uma troca de addon a cada `outfitter_change_cooldown` s (padrão 90). Skin/bodygroup do mesmo addon e voltar ao padrão são livres. Admins não têm limite (testam skins denunciadas). |
+| **Trava durante a partida** | Desligada por padrão no gamemode. Ligada no painel admin, a troca de outfit fica na fila e entra quando a partida acaba. Skin/bodygroup do mesmo outfit usa `sherlockhns_lock_skin`. Usa `SherlockHNS.IsLive` do gamemode. |
+| **Limite de troca** | Desligado por padrão. Com `outfitter_change_cooldown` acima de 0, uma troca de addon a cada tantos segundos. Skin/bodygroup do mesmo addon e voltar ao padrão são livres. Admins não têm limite (testam skins denunciadas). |
 | **Guarda-roupa** | Dentro do menu do Sherlock HnS (`GUIOpen(parent)`): skin atual, biblioteca salva, Oficina. O editor completo do original fica em "Opções avançadas". |
 | **Tirar do guarda-roupa** | X no canto do card, botão direito no card (Usar / Remover) ou "Remover do guarda-roupa" embaixo da skin atual. |
 | **Skins bloqueadas** | Admins bloqueiam um addon da Oficina para todos (`sh_blacklist.lua`): o servidor recusa, tira de quem já usa e nenhum cliente desenha ou baixa. No guarda-roupa aparece como BLOQUEADA. A listagem fica no painel admin do Sherlock HnS (Jogadores › Skins bloqueadas) e no console: `outfitter_blacklist_add <id ou link> [motivo]`, `outfitter_blacklist_remove <id>`, `outfitter_blacklist_list`. Dados em `data/outfitter_blacklist.json`. |
@@ -32,7 +32,7 @@ Removido de propósito: execução de autorun de Workshop no servidor (`outfitte
 O Outfitter só **lê** o estado do gamemode; nada precisa ser chamado:
 
 - `GetGlobalInt("sherlockhns_state")` + `SherlockHNS.IsLive(state)`: define quando há partida.
-- `GetGlobalBool("sherlockhns_lock_skin")`: trava também skin/bodygroup durante a partida (padrão ligado).
+- `GetGlobalBool("sherlockhns_lock_skin")`: trava também skin/bodygroup durante a partida (o gamemode publica desligado).
 - `outfitter.IsOutfitChangeBlocked(ply)` / `outfitter.IsSkinChangeBlocked(ply)`: para o menu avisar antes de abrir.
 - O modelo padrão do gamemode **não pode** ser reaplicado à toa: o servidor só deve chamar `SetModel` quando o modelo muda de fato (o Outfitter reforça o modelo no cliente e reaplica quando o servidor o troca, mas um `SetModel` repetido gera atualização desnecessária).
 

@@ -12,7 +12,7 @@ setfenv(chunk, env)
 chunk()
 
 local skins = env.SERVER_SKINS
-check(#skins == 9, "nove skins do servidor")
+check(#skins == 10, "dez skins do servidor")
 local ids, models = {}, {}
 for _, skin in ipairs(skins) do
     check(type(skin.wsid) == "number" and not ids[skin.wsid], "ID repetido")
@@ -57,7 +57,7 @@ setfenv(wardrobe, env)
 wardrobe()
 
 local cards = env.WardrobeCards()
-check(#cards == 9, "os nove cards do servidor aparecem sem nada salvo")
+check(#cards == 10, "os dez cards do servidor aparecem sem nada salvo")
 
 -- o teste entra pela fila (escolha feita durante a partida), que usa o mesmo WearSkin do clique
 current = { mdl = "models/outfit.mdl" }
@@ -73,7 +73,7 @@ panel.RebuildGrid({ grid = { Clear = noop, InvalidateLayout = noop, Add = functi
     clickable[#clickable + 1] = card
     return card
 end } })
-check(#clickable == 10, "nova skin + nove cards do servidor")
+check(#clickable == 11, "nova skin + dez cards do servidor")
 ran = {}
 local breno = clickable[9] -- o primeiro é "Nova skin"; BrenoouXL é o oitavo da lista
 breno.DoClick()

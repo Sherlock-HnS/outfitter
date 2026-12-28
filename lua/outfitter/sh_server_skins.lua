@@ -16,6 +16,7 @@ SERVER_SKINS = {
     { wsid = 2957835275, title = "Mafia Deadpool", model = "Deadpool Mafia" },
     { wsid = 3643597876, title = "BrenoouXL", model = "breno" },
     { wsid = 3865134631, title = "Sherlock (PM)", model = "Sherlock (PM)" },
+    { wsid = 1581022941, title = "Bob Esponja", model = "Spongebob Squarepants" },
 }
 
 -- o wardrobe distingue estas das que a pessoa salvou: não dá para remover

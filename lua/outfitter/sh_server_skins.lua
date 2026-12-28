@@ -12,6 +12,7 @@ SERVER_SKINS = {
     { wsid = 3678241982, title = "Moizonn R6" },
     { wsid = 2957835275, title = "Mafia Deadpool" },
     { wsid = 3643597876, title = "BrenoouXL" },
+    { wsid = 3865134631, title = "Sherlock (PM)" },
 }
 
 -- o wardrobe distingue estas das que a pessoa salvou: não dá para remover

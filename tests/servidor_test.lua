@@ -15,7 +15,7 @@ local function load_as(server)
 end
 
 local skins, sent = load_as(true)
-check(#skins == 7, "sete skins do servidor")
+check(#skins == 8, "oito skins do servidor")
 check(#sent == #skins, "o servidor pede o download de todas")
 local seen = {}
 for i, skin in ipairs(skins) do

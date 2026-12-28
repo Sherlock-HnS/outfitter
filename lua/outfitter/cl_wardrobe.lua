@@ -354,6 +354,23 @@ local function CardName(entry)
     return EntryLabel(entry)
 end
 
+local function ServerSkin(wsid)
+    for _, entry in ipairs(SERVER_SKINS or {}) do
+        if tonumber(entry.wsid) == tonumber(wsid) then return entry end
+    end
+end
+
+-- As skins do servidor que a pessoa ainda não salvou: a salva (com modelo e bodygroups
+-- escolhidos) toma o lugar do card do servidor
+function WardrobeServerCards()
+    local saved, cards = {}, {}
+    for _, entry in ipairs(Skins()) do saved[tonumber(entry.wsid)] = true end
+    for _, entry in ipairs(SERVER_SKINS or {}) do
+        if not saved[entry.wsid] then cards[#cards + 1] = entry end
+    end
+    return cards
+end
+
 local function RemoveSkin(entry)
     Derma_Query("Remover \"" .. CardName(entry) .. "\" do guarda-roupa?", "Guarda-roupa",
         "Remover", function()
@@ -385,7 +402,9 @@ local function AddCard(grid, entry)
     card.Paint = function(self, w, h)
         -- OutfitInfo direto: api.get_current() cria uma tabela por card a cada frame
         local cur_mdl, cur_download = LocalPlayer():OutfitInfo()
-        local active = cur_mdl ~= nil and cur_mdl == entry.mdl and tonumber(cur_download) == tonumber(entry.wsid)
+        -- card do servidor não tem modelo fixo: basta ser o mesmo addon
+        local active = cur_mdl ~= nil and (entry.server or cur_mdl == entry.mdl)
+            and tonumber(cur_download) == tonumber(entry.wsid)
 
         Box(0, 0, w, h, self:IsHovered() and C.raised or C.surface, active and C.accent or C.border, S(6))
         if active then
@@ -411,6 +430,10 @@ local function AddCard(grid, entry)
         elseif pending == entry then
             draw.RoundedBox(S(4), S(6), S(6), S(56), S(20), C.accent)
             draw.SimpleText("NA FILA", "HNSWardrobeSmall", S(34), S(16), C.background,
+                TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        elseif entry.server then
+            draw.RoundedBox(S(4), S(6), S(6), S(72), S(20), Color(0, 0, 0, 190))
+            draw.SimpleText("SERVIDOR", "HNSWardrobeSmall", S(42), S(16), C.accent,
                 TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
         end
 
@@ -438,9 +461,12 @@ local function AddCard(grid, entry)
         if not IsSkinBlacklisted(entry.wsid) then
             menu:AddOption("Usar", function() WearSkin(entry) end):SetIcon("icon16/user_suit.png")
         end
+        if entry.server then return menu:Open() end
         menu:AddOption("Remover do guarda-roupa", function() RemoveSkin(entry) end):SetIcon("icon16/delete.png")
         menu:Open()
     end
+
+    if entry.server then return end
 
     local remove = vgui.Create("DButton", card)
     remove:SetText("")
@@ -528,7 +554,7 @@ function PANEL:Init()
     right:DockPadding(0, S(40), 0, 0)
     right.Paint = function(_, w)
         draw.SimpleText("Guarda-roupa", "HNSWardrobeTitle", 0, 0, C.text)
-        draw.SimpleText("v5", "HNSWardrobeSmall", w, S(6), C.muted, TEXT_ALIGN_RIGHT)
+        draw.SimpleText("v6", "HNSWardrobeSmall", w, S(6), C.muted, TEXT_ALIGN_RIGHT)
         surface.SetDrawColor(C.accent)
         surface.DrawRect(0, S(32), S(48), S(3))
     end
@@ -593,6 +619,9 @@ function PANEL:RebuildGrid()
     end
 
     for _, entry in ipairs(Skins()) do
+        AddCard(self.grid, entry)
+    end
+    for _, entry in ipairs(WardrobeServerCards()) do
         AddCard(self.grid, entry)
     end
 
@@ -693,6 +722,8 @@ function PANEL:Think()
 
     if saved then
         self.lbl_name:SetText(CardName(saved))
+    elseif current and ServerSkin(current.download_path) then
+        self.lbl_name:SetText(CardName(ServerSkin(current.download_path)))
     elseif current then
         self.lbl_name:SetText(tostring(MDLToUI(current.mdl)))
     else

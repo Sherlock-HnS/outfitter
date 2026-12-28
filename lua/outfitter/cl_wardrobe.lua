@@ -173,11 +173,44 @@ local function EntryLabel(entry)
     return entry.title or (entry.mdl and MDLToUI(entry.mdl)) or ("Skin " .. tostring(entry.wsid))
 end
 
+-- ============================================================
+-- Skins do servidor: playermodel nativo (cl_playermodel), sem baixar nada pelo Outfitter.
+-- O gamemode aplica o modelo no servidor e todos veem.
+-- ============================================================
+local function NativeChoice()
+    local cvar = GetConVar("cl_playermodel")
+    local name = cvar and cvar:GetString() or ""
+    if player_manager.AllValidModels()[name] then return name end
+end
+
+local function ChosenServerSkin()
+    local name = NativeChoice()
+    for _, entry in ipairs(SERVER_SKINS or {}) do
+        if entry.model == name then return entry end
+    end
+end
+
+local function WearServerSkin(entry)
+    if not player_manager.AllValidModels()[entry.model] then
+        return notification.AddLegacy("O servidor não montou essa skin. Avise um administrador.", NOTIFY_ERROR, 5)
+    end
+
+    OutfitQueue(function()
+        -- a roupa do Outfitter cobriria o modelo, agora e na próxima entrada
+        if api.get_current() then UICancelAll() end
+        util.RemovePData("0", AUTOWEAR_KEY)
+        RunConsoleCommand("cl_playerskin", "0")
+        RunConsoleCommand("cl_playerbodygroups", "0")
+        RunConsoleCommand("cl_playermodel", entry.model)
+    end)
+end
+
 local function WearSkin(entry)
     if IsOutfitChangeBlocked(LocalPlayer()) then
         return Enqueue(entry, "\"" .. EntryLabel(entry) .. "\"")
     end
     pending = nil
+    if entry.server then return WearServerSkin(entry) end
 
     -- escolhida na Oficina durante a partida: ainda não sabemos o modelo, então passa
     -- pelo fluxo normal da Oficina (baixa, escolhe o modelo e veste)
@@ -225,8 +258,20 @@ local function ResetSkin()
     OutfitQueue(function()
         UICancelAll()
         util.RemovePData("0", AUTOWEAR_KEY)
+        -- tira também o modelo escolhido no seletor do jogo
+        if NativeChoice() then RunConsoleCommand("cl_playermodel", "none") end
     end)
 end
+
+-- Modelo escolhido no seletor do jogo: a roupa do Outfitter sai para ele aparecer
+cvars.AddChangeCallback("cl_playermodel", function(_, old, new)
+    if old == new or not player_manager.AllValidModels()[new] then return end
+    if not api.get_current() or IsOutfitChangeBlocked(LocalPlayer()) then return end
+    OutfitQueue(function()
+        UICancelAll()
+        util.RemovePData("0", AUTOWEAR_KEY)
+    end)
+end, Tag .. "_native")
 
 -- Fim da partida: aplica o que ficou na fila
 timer.Create(Tag .. "_wardrobe_pending", 1, 0, function()
@@ -360,14 +405,14 @@ local function ServerSkin(wsid)
     end
 end
 
--- As skins do servidor que a pessoa ainda não salvou: a salva (com modelo e bodygroups
--- escolhidos) toma o lugar do card do servidor
-function WardrobeServerCards()
-    local saved, cards = {}, {}
-    for _, entry in ipairs(Skins()) do saved[tonumber(entry.wsid)] = true end
-    for _, entry in ipairs(SERVER_SKINS or {}) do
-        if not saved[entry.wsid] then cards[#cards + 1] = entry end
+-- Os cards da grade: os salvos e depois os do servidor. Uma cópia salva de skin do servidor
+-- fica escondida, porque ela carregaria pelo Outfitter
+function WardrobeCards()
+    local cards = {}
+    for _, entry in ipairs(Skins()) do
+        if not ServerSkin(entry.wsid) then cards[#cards + 1] = entry end
     end
+    for _, entry in ipairs(SERVER_SKINS or {}) do cards[#cards + 1] = entry end
     return cards
 end
 
@@ -402,9 +447,12 @@ local function AddCard(grid, entry)
     card.Paint = function(self, w, h)
         -- OutfitInfo direto: api.get_current() cria uma tabela por card a cada frame
         local cur_mdl, cur_download = LocalPlayer():OutfitInfo()
-        -- card do servidor não tem modelo fixo: basta ser o mesmo addon
-        local active = cur_mdl ~= nil and (entry.server or cur_mdl == entry.mdl)
-            and tonumber(cur_download) == tonumber(entry.wsid)
+        local active
+        if entry.server then
+            active = cur_mdl == nil and NativeChoice() == entry.model
+        else
+            active = cur_mdl ~= nil and cur_mdl == entry.mdl and tonumber(cur_download) == tonumber(entry.wsid)
+        end
 
         Box(0, 0, w, h, self:IsHovered() and C.raised or C.surface, active and C.accent or C.border, S(6))
         if active then
@@ -554,7 +602,7 @@ function PANEL:Init()
     right:DockPadding(0, S(40), 0, 0)
     right.Paint = function(_, w)
         draw.SimpleText("Guarda-roupa", "HNSWardrobeTitle", 0, 0, C.text)
-        draw.SimpleText("v6", "HNSWardrobeSmall", w, S(6), C.muted, TEXT_ALIGN_RIGHT)
+        draw.SimpleText("v7", "HNSWardrobeSmall", w, S(6), C.muted, TEXT_ALIGN_RIGHT)
         surface.SetDrawColor(C.accent)
         surface.DrawRect(0, S(32), S(48), S(3))
     end
@@ -618,10 +666,7 @@ function PANEL:RebuildGrid()
         OpenWorkshop()
     end
 
-    for _, entry in ipairs(Skins()) do
-        AddCard(self.grid, entry)
-    end
-    for _, entry in ipairs(WardrobeServerCards()) do
+    for _, entry in ipairs(WardrobeCards()) do
         AddCard(self.grid, entry)
     end
 
@@ -716,18 +761,18 @@ function PANEL:Think()
         self.btn_remove:SetVisible(saved ~= nil)
         self.left:InvalidateLayout()
     end
-    self.btn_reset:SetEnabled(current ~= nil)
+    self.btn_reset:SetEnabled(current ~= nil or NativeChoice() ~= nil)
     self.wait = DownloadWait()
     if IsValid(self.btn_new) then self.btn_new:SetEnabled(self.wait <= 0) end
 
     if saved then
         self.lbl_name:SetText(CardName(saved))
-    elseif current and ServerSkin(current.download_path) then
-        self.lbl_name:SetText(CardName(ServerSkin(current.download_path)))
     elseif current then
         self.lbl_name:SetText(tostring(MDLToUI(current.mdl)))
+    elseif ChosenServerSkin() then
+        self.lbl_name:SetText(CardName(ChosenServerSkin()))
     else
-        self.lbl_name:SetText("Modelo padrão")
+        self.lbl_name:SetText(NativeChoice() or "Modelo padrão")
     end
 
     if locked and pending ~= nil then

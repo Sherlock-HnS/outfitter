@@ -1,29 +1,83 @@
--- Skins do servidor (sh_server_skins.lua): quem entra precisa baixar todas, e cada card
--- precisa de ID válido e não repetido.
+-- Skins do servidor (sh_server_skins.lua): cada card precisa de ID válido, nome do modelo e não
+-- pode repetir. O download é da coleção do servidor, não do Outfitter.
 local function check(cond, msg) assert(cond, msg) end
 
-local function load_as(server)
-    local sent = {}
-    local env = setmetatable({ SERVER = server, CLIENT = not server,
-        resource = { AddWorkshop = function(id) sent[#sent + 1] = id end } }, { __index = _G })
-    env.module = function() end
-    env.package = { seeall = true }
-    local chunk = FILES["lua/outfitter/sh_server_skins.lua"]
-    setfenv(chunk, env)
-    chunk()
-    return env.SERVER_SKINS, sent
-end
+local env = setmetatable({ resource = { AddWorkshop = function() error("o Outfitter não força download") end } },
+    { __index = _G })
+env.module = function() end
+env.package = { seeall = true }
+env.SERVER = true
+local chunk = FILES["lua/outfitter/sh_server_skins.lua"]
+setfenv(chunk, env)
+chunk()
 
-local skins, sent = load_as(true)
+local skins = env.SERVER_SKINS
 check(#skins == 8, "oito skins do servidor")
-check(#sent == #skins, "o servidor pede o download de todas")
-local seen = {}
-for i, skin in ipairs(skins) do
-    check(sent[i] == string.format("%.0f", skin.wsid), "ID enviado como texto, sem notação científica: " .. sent[i])
-    check(not seen[skin.wsid], "ID repetido")
-    seen[skin.wsid] = true
+local ids, models = {}, {}
+for _, skin in ipairs(skins) do
+    check(type(skin.wsid) == "number" and not ids[skin.wsid], "ID repetido")
+    check(type(skin.model) == "string" and skin.model ~= "" and not models[skin.model], "nome do modelo")
+    ids[skin.wsid], models[skin.model] = true, true
     check(skin.server and type(skin.title) == "string", "card do servidor com título")
 end
 
-local _, client_sent = load_as(false)
-check(#client_sent == 0, "o cliente não chama resource.AddWorkshop")
+-- Guarda-roupa (cl_wardrobe.lua): o card do servidor escolhe o modelo nativo, sem baixar nada
+local cvar, ran, callbacks, cancelled, current, blocked = "0", {}, {}, 0, nil, false
+local noop = function() end
+local panel, clickable = nil, {}
+local function widget()
+    return setmetatable({}, { __index = function() return noop end })
+end
+env.Color = function() return {} end
+env.timer = { Create = noop }
+env.hook = { Add = noop }
+env.vgui = { RegisterTable = function(p) panel = p return p end, Create = widget }
+env.ScrH = function() return 1080 end
+env.math = setmetatable({ Round = function(v) return math.floor(v + 0.5) end }, { __index = math })
+env.IsSkinBlacklisted = function() return false end
+env.cvars = { AddChangeCallback = function(name, fn) callbacks[name] = fn end }
+env.GetConVar = function() return { GetString = function() return cvar end } end
+env.player_manager = { AllValidModels = function() return { breno = "models/breno/breno_pm.mdl" } end }
+env.RunConsoleCommand = function(name, value) ran[#ran + 1] = name .. "=" .. value if name == "cl_playermodel" then cvar = value end end
+env.co = function(fn) fn() end
+env.SysTime = function() return 0 end
+env.xpcall = function(fn) fn() return true end
+env.debug = debug
+env.file = { Read = function() return nil end }
+env.util = { RemovePData = noop }
+env.api = { get_current = function() return current end }
+env.UICancelAll = function() cancelled = cancelled + 1 current = nil end
+env.IsOutfitChangeBlocked = function() return blocked end
+env.LocalPlayer = function() return {} end
+env.surface = { PlaySound = noop }
+env.notification = { AddLegacy = noop }
+env.NOTIFY_HINT, env.NOTIFY_ERROR = 1, 2
+local wardrobe = FILES["lua/outfitter/cl_wardrobe.lua"]
+setfenv(wardrobe, env)
+wardrobe()
+
+local cards = env.WardrobeCards()
+check(#cards == 8, "os oito cards do servidor aparecem sem nada salvo")
+
+-- o teste entra pela fila (escolha feita durante a partida), que usa o mesmo WearSkin do clique
+current = { mdl = "models/outfit.mdl" }
+env.OutfitQueueBusy = function() return false end
+callbacks.cl_playermodel("cl_playermodel", "0", "breno")
+check(cancelled == 1, "escolher no seletor do jogo tira a roupa do Outfitter")
+callbacks.cl_playermodel("cl_playermodel", "breno", "none")
+check(cancelled == 1, "voltar ao padrão não mexe de novo")
+
+-- clique no card do servidor: só convars, sem download
+panel.RebuildGrid({ grid = { Clear = noop, InvalidateLayout = noop, Add = function()
+    local card = widget()
+    clickable[#clickable + 1] = card
+    return card
+end } })
+check(#clickable == 9, "nova skin + oito cards do servidor")
+ran = {}
+local breno = clickable[8] -- o primeiro é "Nova skin"; BrenoouXL é o sétimo da lista
+breno.DoClick()
+check(table.concat(ran, " ") == "cl_playerskin=0 cl_playerbodygroups=0 cl_playermodel=breno", "clique: " .. table.concat(ran, " "))
+ran = {}
+clickable[2].DoClick() -- o servidor não montou o Reigen neste teste
+check(#ran == 0, "sem a skin montada nada muda")

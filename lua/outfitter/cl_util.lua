@@ -58,12 +58,14 @@ function Fullupdate()
 end
 
 --TODO: Make outfitter mount all after enabling?
+local AutoWearIfSkipped
 outfitter_enabled = CreateClientConVar("outfitter_enabled", "1", true, true, "Toggle outfitter outfits on/off")
 cvars.AddChangeCallback("outfitter_enabled", function(cvar, old, new)
 	if new == '0' then
 		DisableEverything()
 	elseif new == '1' then
 		EnableEverything()
+		AutoWearIfSkipped()
 	end
 end)
 
@@ -96,10 +98,22 @@ do
 end
 
 
+-- With outfitter_enabled 0 the saved outfit is left alone when joining, and worn once it gets enabled
+local autowear_skipped = false
 local function AutoWearTimer()
 	if co.make() then return end
 	if OUTFITTER_NO_UI then return end
-	local _ = coDoAutowear and coDoAutowear()
+	autowear_skipped = not IsEnabled()
+	if autowear_skipped then return end
+	-- false: got disabled during the download
+	autowear_skipped = coDoAutowear and coDoAutowear(true) == false or false
+end
+
+function AutoWearIfSkipped()
+	if not autowear_skipped then return end
+	autowear_skipped = false
+	if LocalPlayer().outfitter_nvar then return end -- has chosen something else since
+	AutoWearTimer()
 end
 
 local timestarted = math.huge

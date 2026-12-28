@@ -1223,7 +1223,8 @@ end
 
 -- This is a horrible hack because of forethought was lacking when the rest of the code was made
 -- duplicated from two different functions, etc
-function coDoAutowear()
+-- automatic: not asked for by the player just now. Returns false if outfitter got disabled meanwhile
+function coDoAutowear(automatic)
 	local dat = util.GetPData("0", Tag .. '_autowear')
 	if not dat or dat == "" or dat == "nil" then return end
 	local t = json.decode(dat)
@@ -1329,6 +1330,8 @@ function coDoAutowear()
 	end
 
 	assert(mdl)
+
+	if automatic and not IsEnabled() then return false end
 
 	UISetSilentApplyModel(mdl)
 

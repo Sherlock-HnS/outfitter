@@ -9,7 +9,8 @@ module(Tag, package.seeall)
 SERVER_SKINS = {
     { wsid = 2662462747, title = "Reigen Arataka", model = "Reigen" },
     { wsid = 2945813057, title = "Manoel Gomes", model = "Manoel Gomes - Caneta Azul" },
-    { wsid = 688491578, title = "Kasane Teto", model = "Tda Kasane Teto Classic" },
+    { wsid = 3494100922, title = "Kasane Teto HL1", model = "HL1 Kasane Teto" },
+    { wsid = 1326571654, title = "Everson Zoio", model = "Everson Zoio Mermao" },
     { wsid = 3800454549, title = "Breuzz Robloxiano", model = "Breuzz" },
     { wsid = 3678241982, title = "Moizonn R6", model = "Moizonn" },
     { wsid = 2957835275, title = "Mafia Deadpool", model = "Deadpool Mafia" },

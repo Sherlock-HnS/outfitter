@@ -602,7 +602,7 @@ function PANEL:Init()
     right:DockPadding(0, S(40), 0, 0)
     right.Paint = function(_, w)
         draw.SimpleText("Guarda-roupa", "HNSWardrobeTitle", 0, 0, C.text)
-        draw.SimpleText("v8", "HNSWardrobeSmall", w, S(6), C.muted, TEXT_ALIGN_RIGHT)
+        draw.SimpleText("v9", "HNSWardrobeSmall", w, S(6), C.muted, TEXT_ALIGN_RIGHT)
         surface.SetDrawColor(C.accent)
         surface.DrawRect(0, S(32), S(48), S(3))
     end

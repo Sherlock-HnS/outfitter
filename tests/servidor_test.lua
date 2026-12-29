@@ -12,7 +12,7 @@ setfenv(chunk, env)
 chunk()
 
 local skins = env.SERVER_SKINS
-check(#skins == 10, "dez skins do servidor")
+check(#skins == 0, "nenhuma skin do servidor")
 local ids, models = {}, {}
 for _, skin in ipairs(skins) do
     check(type(skin.wsid) == "number" and not ids[skin.wsid], "ID repetido")
@@ -56,8 +56,15 @@ local wardrobe = FILES["lua/outfitter/cl_wardrobe.lua"]
 setfenv(wardrobe, env)
 wardrobe()
 
+check(#env.WardrobeCards() == 0, "sem skins do servidor não há card SERVIDOR")
+
+-- o mecanismo continua valendo para quando a lista voltar a ter itens
+env.SERVER_SKINS = {
+    { wsid = 1, title = "BrenoouXL", model = "breno", server = true },
+    { wsid = 2, title = "Reigen Arataka", model = "Reigen", server = true },
+}
 local cards = env.WardrobeCards()
-check(#cards == 10, "os dez cards do servidor aparecem sem nada salvo")
+check(#cards == 2, "os cards do servidor aparecem sem nada salvo")
 
 -- o teste entra pela fila (escolha feita durante a partida), que usa o mesmo WearSkin do clique
 current = { mdl = "models/outfit.mdl" }
@@ -73,11 +80,11 @@ panel.RebuildGrid({ grid = { Clear = noop, InvalidateLayout = noop, Add = functi
     clickable[#clickable + 1] = card
     return card
 end } })
-check(#clickable == 11, "nova skin + dez cards do servidor")
+check(#clickable == 3, "nova skin + dois cards do servidor")
 ran = {}
-local breno = clickable[9] -- o primeiro é "Nova skin"; BrenoouXL é o oitavo da lista
+local breno = clickable[2] -- o primeiro é "Nova skin"
 breno.DoClick()
 check(table.concat(ran, " ") == "cl_playerskin=0 cl_playerbodygroups=0 cl_playermodel=breno", "clique: " .. table.concat(ran, " "))
 ran = {}
-clickable[2].DoClick() -- o servidor não montou o Reigen neste teste
+clickable[3].DoClick() -- o servidor não montou o Reigen neste teste
 check(#ran == 0, "sem a skin montada nada muda")

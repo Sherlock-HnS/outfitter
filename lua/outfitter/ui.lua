@@ -976,6 +976,7 @@ function UIChoseWorkshop(wsid, opengui, review_dependencies)
 
 	SetUIFetching(wsid, true)
 	co.sleep(.5)
+	ResetWS(wsid) -- escolher de novo uma skin que falhou tenta baixar de verdade
 	local path, err, err2 = coFetchWS(wsid, nil, true) -- also decompresses
 	co.sleep(.2)
 	if err == ERR_MATCH then
@@ -1346,6 +1347,7 @@ function coDoAutowear(saved)
 		path = data and data.path
 		if data and not path then err = "nopath" end
 	else
+		ResetWS(wsid) -- uma falha anterior fica guardada e voltaria sem tentar baixar
 		path, err, err2 = coFetchWS(wsid, nil, true)
 	end
 	co.sleep(.2)
@@ -1357,6 +1359,7 @@ function coDoAutowear(saved)
 
 	if not path then
 		dbg("coDoAutowear", wsid, "FetchWS failed:", err, err2)
+		ScheduleSavedOutfitRetry(t, err)
 		return UIError(DownloadFailMsg(wsid, DownloadErr(err)))
 	end
 	co.sleep(.2)

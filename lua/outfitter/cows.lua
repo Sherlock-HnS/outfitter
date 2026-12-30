@@ -60,9 +60,10 @@ end
 -- attempt actually retries instead of instantly returning the old error.
 function ResetWS(wsid)
 	wsid = tostring(wsid)
-	if fetching[wsid] == false then
-		fetching[wsid] = nil
-	end
+	-- Já baixou (pela tentativa de outra pessoa) ou está baixando: apagar o caminho aqui faria o
+	-- próximo pedido receber `true` no lugar dele.
+	if fetching[wsid] ~= false then return end
+	fetching[wsid] = nil
 	res[wsid] = nil
 	skip_maxsizes[wsid] = nil
 	if _load_info_history then

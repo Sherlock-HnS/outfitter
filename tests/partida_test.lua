@@ -17,7 +17,7 @@ env.module, env.require = stub, stub
 env.Tag = "outfitter"
 env.timer = {
     Simple = function(t, fn) timers[#timers + 1] = { at = now + t, fn = fn } end,
-    Create = function(name, every, _, fn) repeating[name] = { every = every, at = now + every, fn = fn } end,
+    Create = function(name, every, reps, fn) repeating[name] = { every = every, at = now + every, fn = fn, reps = reps } end,
     Remove = function(name) repeating[name] = nil end,
     Exists = function(name) return repeating[name] ~= nil end,
 }
@@ -76,8 +76,18 @@ local function advance(seconds)
             if timers[i].at <= now then table.insert(due, 1, table.remove(timers, i)) end
         end
         for _, t in ipairs(due) do t.fn() end
-        for _, t in pairs(repeating) do
-            if t.at <= now then t.at = now + t.every t.fn() end
+        local fire = {}
+        for name, t in pairs(repeating) do
+            if t.at <= now then fire[#fire + 1] = { name, t } end
+        end
+        for _, f in ipairs(fire) do
+            local name, t = f[1], f[2]
+            t.at = now + t.every
+            if t.reps > 0 then
+                t.reps = t.reps - 1
+                if t.reps == 0 then repeating[name] = nil end
+            end
+            t.fn()
         end
     end
 end
@@ -296,6 +306,36 @@ state = 7
 advance(2)
 check(ivo.outfitter_nvar == nil and ivo.outfitter_retry == nil, "falha de download tenta de novo")
 check(jo.outfitter_nvar == "y", "skin bloqueada não")
+
+-- ===== skin salva que falhou na entrada =====
+local saved, busy, queued = { mdl = "s.mdl", wsid = 50 }, false, {}
+env.GetAutowear = function() return saved end
+env.OutfitQueueBusy = function() return busy end
+env.WardrobeQueueEntry = function(entry, silent) queued[#queued + 1] = entry assert(silent) end
+me.outfitter_mdl = nil
+for _ = 1, 5 do
+    env.ScheduleSavedOutfitRetry({ mdl = "s.mdl", wsid = 50 }, "download")
+    advance(181)
+end
+check(#queued == 3, "a skin salva é tentada de novo até 3 vezes")
+saved, queued = { mdl = "t.mdl", wsid = 51 }, {}
+env.ScheduleSavedOutfitRetry(saved, "blocked title")
+env.ScheduleSavedOutfitRetry({ mdl = "outra.mdl", wsid = 52 }, "download")
+advance(25)
+check(#queued == 0, "bloqueada não repete, nem uma escolha que não é a salva")
+env.ScheduleSavedOutfitRetry(saved, "download")
+me.outfitter_mdl = "nova.mdl"
+advance(25)
+check(#queued == 0, "já vestiu outra: a tentativa antiga não faz nada")
+me.outfitter_mdl = nil
+
+-- a nova tentativa de um não apaga o que outro já baixou
+env.co(function() a = env.coFetchWS("60") end)
+advance(5)
+env.ResetWS("60")
+env.co(function() b = env.coFetchWS("60") end)
+advance(1)
+check(type(a) == "string" and a == b, "ResetWS só limpa falha")
 
 -- ===== várias skins prontas juntas: um modelo novo por vez =====
 advance(5)

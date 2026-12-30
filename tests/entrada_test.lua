@@ -72,6 +72,7 @@ do
     env.IsOutfitChangeBlocked = function() return blocked end
     env.IsSkinChangeBlocked = function() return blocked end
     env.AllowEntrySkin = function() return allow end
+    env.IsMatchLocked = function() return blocked end
     env.DecodeOutfitterPayload = function(v) return v, v .. ".dl", nil, 3 end
     env.SanityCheckNData = stub
     env.EncodeOutfitterPayload = stub
@@ -225,6 +226,9 @@ do
     local function mark(name) return function() order[#order + 1] = name end end
     env.co = { sleep = stub }
     env.IsSkinBlacklisted = stub
+    env.SkinLoadHeld = function() return false end
+    env.ERR_MATCH = "match"
+    env.IsHTTPURL = function() return false end
     env.NormalizeDependencyManifest = stub
     env.SetUIFetching = stub
     env.coFetchWS = function() return "content/4000/1/a.gma" end
@@ -233,12 +237,11 @@ do
     env.UISetSilentApplyModel = stub
     env.OnChangeOutfit = mark("veste")
     env.BroadcastMyOutfit = mark("envia")
-    env.VerifyBroadcastAfterAutowear = mark("confere")
     env.GMAPlayerModels = function() error("addon estranho") end
 
     local ok = pcall(env.coDoAutowear, { mdl = "a.mdl", wsid = 1 })
     check(not ok, "o erro simulado depois de vestir acontece")
-    check(table.concat(order, ",") == "veste,envia,confere", "a skin já foi enviada ao servidor")
+    check(table.concat(order, ",") == "veste,envia", "a skin já foi enviada ao servidor")
 end
 
 -- ===== a skin escolhida volta depois da troca de mapa =====

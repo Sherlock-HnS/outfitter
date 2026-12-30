@@ -107,6 +107,9 @@ local function ClientState(pl, me, mdl, download_info)
 	if pl ~= me and not IsEnabled() then
 		return "off (outfitter_enabled 0)", COL_DIM
 	end
+	if pl.outfitter_held then
+		return "held", COL_BUSY, "baixa e monta quando a partida acabar"
+	end
 	if pl.outfitter_changing then
 		return "loading", COL_BUSY
 	end
@@ -161,8 +164,8 @@ function PrintPlayerStatus(verbose)
 	for k, n in SortedPairs(counts) do summary[#summary + 1] = ("%s %d"):format(k, n) end
 
 	MsgC(COL_HEAD, ("\n=== Outfitter status (client) - %d players: %s ===\n"):format(#rows, table.concat(summary, ", ")))
-	MsgC(COL_DIM, ("enabled=%s  maxsize=%s  distance=%s\n"):format(
-		tostring(IsEnabled()), NiceLimitSize(OutfitMaxSize()),
+	MsgC(COL_DIM, ("bloqueio da partida=%s  maxsize=%s  distance=%s\n"):format(
+		SkinLoadHeld() and "sim" or "não", NiceLimitSize(OutfitMaxSize()),
 		GetDistance() and tostring(math.floor(GetDistance())) or "off"))
 	local wm = Width(rows, "mdl", "model", 10, 90)
 	MsgC(COL_DIM, Fit("uid", 6), Fit("player", 22), Fit("dist", 7), Fit("state", 24), Fit("model", wm), "source\n")

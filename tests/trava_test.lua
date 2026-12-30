@@ -57,6 +57,12 @@ globals.sherlockhns_state = 4
 check(not env.IsOutfitChangeBlocked(hider), "estado desconhecido não trava sem o helper")
 env.SherlockHNS = { IsLive = function(state) return state == 2 end }
 
+-- trava de download/montagem nos clientes: não depende de quem é a skin
+globals.sherlockhns_state = 2
+check(env.IsMatchLocked(), "partida no ar segura o download para todos")
+check(not env.IsOutfitChangeBlocked(player(1, "STEAM_0:0:75904661")) and env.IsMatchLocked(),
+    "a lista de confiança troca de skin, mas os outros não baixam")
+
 -- skin do mesmo outfit
 globals.sherlockhns_state = 2
 check(env.IsSkinChangeBlocked(hider), "skin trava com a partida")

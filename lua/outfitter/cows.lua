@@ -41,6 +41,7 @@ local fetching = {}
 
 local res = {}
 local skip_maxsizes = {}
+local own_requests = {} -- [wsid] = quem pediu (ver SkinLoadHeld): true, "force" ou nil
 local function SYNC(cbs, ...)
 	for k, cb in next, cbs do
 		cb(...)
@@ -51,6 +52,7 @@ end
 
 local function SYNCWS(wsid, cbs, ...)
 	skip_maxsizes[wsid] = nil
+	own_requests[wsid] = nil
 	return SYNC(cbs, ...)
 end
 
@@ -68,60 +70,40 @@ function ResetWS(wsid)
 	end
 end
 
+local DOWNLOAD_WARN = 60 * 3
+local DOWNLOAD_TIMEOUT = 60 * 5
+
 local function steamworks_Download_work(fileid)
-	local instant
-	local path, fd
-	local cb
-	local done
-
-	-- retry
 	for i = 0, 4 do
-		if path then break end
-
-		instant, path, fd, cb = nil, nil, nil, nil
-
 		if i ~= 0 then
 			dbg("DownloadUGC", "retry attempt ====", i)
 			co.sleep(math.random() * 3 + 1)
 		end
+		if SkinLoadHeld(own_requests[fileid]) then return nil, ERR_MATCH end
 
-		cb = co.newcb()
-		local function cb2(a, b)
-			SafeRunHook("OutfitterDownloadUGCResult", fileid, a, b)
-			if done then return end
+		local done
+		timer.Simple(DOWNLOAD_WARN, function()
+			if not done then UIWarnDownloadFailures(fileid) end
+		end)
 
-			dbg("DownloadUGC", fileid, instant == false and "" or "instant?", "result", a, b)
-			if instant == nil then
-				path = a
-				fd = b
-				instant = true
-				return
-			end
-			done = true
-			cb(a, b)
-		end
 		dbgn(2, "DownloadUGC", fileid, "START")
-		steamworks.DownloadUGC(fileid, cb2)
-		if instant == nil then
-			timer.Simple(60 * 3, function()
-				if done then return end
-				dbg("DownloadUGC", fileid, "TIMEOUT (WIP)")
-				UIWarnDownloadFailures(fileid)
-
-				--cb2(false,false)
-				--done=true
+		local path, fd = coAwait(DOWNLOAD_TIMEOUT, function(cb)
+			steamworks.DownloadUGC(fileid, function(a, b)
+				if not done then SafeRunHook("OutfitterDownloadUGCResult", fileid, a, b) end
+				cb(a, b)
 			end)
-			instant = false
-			path, fd = co.waitcb(cb)
-		end
+		end)
+		done = true
+		dbg("DownloadUGC", fileid, "result", path, fd)
+
+		-- sem pausa daqui até a cópia: a Steam fecha fd quando o callback termina
+		if path then return path, fd end
+		if fd == "timeout" then return nil, "timeout" end
 	end
-
-	dbg("DownloadUGC", fileid, "returning", path, fd, instant and "<CACHED>" or "")
-
-	return path, fd
 end
 
-DownloadUGC = co.worker(steamworks_Download_work)
+-- Até 3 downloads ao mesmo tempo; um que nunca responde não segura os outros.
+DownloadUGC = MakePool(3, steamworks_Download_work)
 
 local lme
 local lwsid
@@ -168,92 +150,83 @@ local function cantmount(wsid, reason, ...)
 	return false, reason
 end
 
-do -- steamworks fileinfo worker
+-- Consultas à Oficina, guardadas por ID (sempre texto: o mesmo addon chega como número da nossa
+-- escolha e como texto da rede)
+local INFO_TIMEOUT = 20
+local function MakeInfoQuery(name)
 	local worker, cache = co.work_cacher_filter(
-		function(key, fileinfo)
-			return (not key) or fileinfo
+		function(key, info)
+			return (not key) or info
 		end,
-
-		co.work_cacher(
-			function(wsid)
-				local cb = co.newcb()
-				steamworks.FileInfo(wsid, cb)
-				local fileinfo = co.waitcb(cb)
-
-				return fileinfo
-			end)
+		co.work_cacher(function(wsid)
+			return (coAwait(INFO_TIMEOUT, function(cb) steamworks[name](wsid, cb) end))
+		end)
 	)
-	co_steamworks_FileInfo = co.worker(worker)
-	_M._ws_cache = cache
+	local query = MakePool(8, worker)
+	return function(wsid) return query(tostring(wsid)) end, cache
 end
 
+co_steamworks_FileInfo, _M._ws_cache = MakeInfoQuery("FileInfo")
+co_steamworks_VoteInfo = MakeInfoQuery("VoteInfo")
 
-do
-	local worker, cache = co.work_cacher_filter(
-		function(key, fileinfo)
-			return (not key) or fileinfo
-		end,
+-- Copiar o addon sem Lua gera lixo do tamanho dele. Coletar a cada 1 MB era a maior parte da travada
+-- (tests/bench_gc.py): a cada 16 MB a memória continua limitada e a cópia sai várias vezes mais rápida.
+local GC_EVERY = 1024 * 1024 * 16
 
-		co.work_cacher(
-			function(wsid)
-				local cb = co.newcb()
-				steamworks.VoteInfo(wsid, cb)
-				local fileinfo = co.waitcb(cb)
+local FetchWSWork
 
-				return fileinfo
-			end)
-	)
-	co_steamworks_VoteInfo = co.worker(worker)
-end
+-- Baixa um addon uma vez só: pedidos repetidos esperam o primeiro. own: ver SkinLoadHeld.
+-- Com a partida no ar devolve false, ERR_MATCH sem guardar como falha.
+function coFetchWS(wsid, skip_maxsize, own)
+	-- Número e texto eram tratados como addons diferentes: baixava e montava duas vezes, e uma
+	-- falha da própria skin (número) nunca era limpa pelo ResetWS (texto).
+	wsid = tostring(wsid)
 
-
-function coFetchWS(wsid, skip_maxsize)
 	-- fetch cache ("promise/future") (no double-fetching)
 	local dat = fetching[wsid]
 
-	if dat then
-		if dat == true then
-			local fileinfo = co_steamworks_FileInfo(wsid)
-			local why = istable(fileinfo) and IsAddonNSFWBlocked(fileinfo, wsid)
-			if why then
-				dbg("BLOCKED",wsid)
-				return SYNCWS(wsid, dat, cantmount(wsid, "blocked title", why))
-			end
-			local ret = res[wsid] or true
-			
-			dbgn(8,"FetchWS","wsid=",wsid,"fetching=",dat,"ret=",ret)
-			return ret
-		elseif istable(dat) then
-			-- become a waiter
-			
-			dbgn(8,"FetchWS","wsid=",wsid,"fetching=",dat,"awaiting...")
-			if skip_maxsize then
-				skip_maxsizes[wsid] = true
-			end
-			local cb = co.newcb()
-			dat[#dat + 1] = cb
-			return co.waitcb(cb)
-		elseif dat == false then
-			dbgn(2,"FetchWS","wsid=",wsid,"fetching=",dat)
-
-			-- already failed, retry or cancel if because of size (TODO: retry at most every N seconds?)
-			local res = res[wsid]
-			local canskip = res == "oversize" and skip_maxsize
-			if not canskip then
-				return false, res
-			end
+	if dat == true then
+		local fileinfo = co_steamworks_FileInfo(wsid)
+		if istable(fileinfo) and IsAddonNSFWBlocked(fileinfo, wsid) then
+			dbg("BLOCKED", wsid)
+			return false, "blocked title"
 		end
+		return res[wsid] or true
+	elseif istable(dat) then
+		-- become a waiter
+		if skip_maxsize then skip_maxsizes[wsid] = true end
+		if own then own_requests[wsid] = own end
+		local cb = co.newcb()
+		dat[#dat + 1] = cb
+		return co.waitcb(cb)
+	elseif dat == false then
+		-- already failed: only a size override gets past it (ResetWS clears the rest)
+		local err = res[wsid]
+		if not (err == "oversize" and skip_maxsize) then return false, err end
 	end
 
-	local isdbg = isdbg()
-
-	if isdbg then dbg("FetchWS", wsid) end
+	if SkinLoadHeld(own) then return false, ERR_MATCH end
 
 	dat = {}
 	fetching[wsid] = dat
-	if skip_maxsize then
-		skip_maxsizes[wsid] = true
+	if skip_maxsize then skip_maxsizes[wsid] = true end
+	own_requests[wsid] = own
+
+	-- Um erro aqui dentro deixava quem esperava este addon esperando para sempre.
+	local ok, path, err = xpcall(FetchWSWork, debug.traceback, wsid, skip_maxsize)
+	if not ok then
+		ErrorNoHalt("[Outfitter] FetchWS " .. wsid .. ": " .. tostring(path) .. "\n")
+		path, err = cantmount(wsid, "download")
+	elseif not path and err == ERR_MATCH then
+		fetching[wsid] = nil
+		res[wsid] = nil
 	end
+
+	return SYNCWS(wsid, dat, path, err)
+end
+
+FetchWSWork = function(wsid, skip_maxsize)
+	local isdbg = isdbg()
 
 	local fileinfo = co_steamworks_FileInfo(wsid)
 
@@ -279,7 +252,7 @@ function coFetchWS(wsid, skip_maxsize)
 
 		if fileinfo.banned then
 			dbge(wsid, "BANNED!?")
-			return SYNCWS(wsid, dat, cantmount(wsid, "banned"))
+			return cantmount(wsid, "banned")
 		end
 
 		if next(fileinfo.children or {}) then
@@ -290,7 +263,7 @@ function coFetchWS(wsid, skip_maxsize)
 		if created < 60 * 60 * 24 * 7 then
 			dbg(wsid, "WARNING: ONE WEEK OLD ADDON. NOT ENOUGH TIME FOR WORKSHOP MODERATORS.")
 			if IsParanoidMode(1) then
-				return SYNCWS(wsid, dat, cantmount(wsid, "new_addon"))
+				return cantmount(wsid, "new_addon")
 			end
 		end
 		if disabled then
@@ -305,19 +278,19 @@ function coFetchWS(wsid, skip_maxsize)
 	end
 
 	if not fileinfo or not fileinfo.title then
-		return SYNCWS(wsid, dat, cantmount(wsid, "fileinfo"))
+		return cantmount(wsid, "fileinfo")
 	end
 	local why = IsAddonNSFWBlocked(fileinfo, wsid)
 	if why then
-		return SYNCWS(wsid, dat, cantmount(wsid, "blocked title", why))
+		return cantmount(wsid, "blocked title", why)
 	end
 
 	if fileinfo.error and fileinfo.error ~= "" then
-		return SYNCWS(wsid, dat, cantmount(wsid, "fileinfo: " .. tostring(fileinfo.error)))
+		return cantmount(wsid, "fileinfo: " .. tostring(fileinfo.error))
 	end
 
 	if tonumber(fileinfo.size or 0) == 0 then
-		return SYNCWS(wsid, dat, cantmount(wsid, "undownloadable"))
+		return cantmount(wsid, "undownloadable")
 	end
 
 	local maxsz = OutfitMaxSize()
@@ -329,7 +302,7 @@ function coFetchWS(wsid, skip_maxsize)
 		dbg("FetchWS", "MAXSIZE", skip_maxsize and "OVERRIDE" or "", wsid, string.NiceSize(fileinfo.size or 0))
 
 		if not skip_maxsize then
-			return SYNCWS(wsid, dat, cantmount(wsid, "oversize"))
+			return cantmount(wsid, "oversize")
 		end
 	end
 
@@ -339,16 +312,19 @@ function coFetchWS(wsid, skip_maxsize)
 
 	local TIME = isdbg and SysTime()
 	local path, fd = DownloadUGC(wsid)
+	-- Partida começou durante o download: a cópia abaixo travaria o jogo. O arquivo fica no cache da
+	-- Steam e volta na hora quando a partida acabar.
+	if SkinLoadHeld(own_requests[wsid]) then return false, ERR_MATCH end
 	if isdbg then dbg("Download", wsid, "to", path or "<ERROR>", "took", SysTime() - TIME) end
 
 	assert(path ~= true)
 
 	if not path then
-		return SYNCWS(wsid, dat, cantmount(wsid, "download"))
+		return cantmount(wsid, "download")
 	end
 
 	if not IsUGCFilePath(path) and file.Size(path, 'MOD') <= 512 then
-		return SYNCWS(wsid, dat, cantmount(wsid, "file-corrupt"))
+		return cantmount(wsid, "file-corrupt")
 	end
 
 	-- Decompress manually
@@ -356,12 +332,12 @@ function coFetchWS(wsid, skip_maxsize)
 		local err
 		path, err = coDecompress(path)
 		if not path then
-			return SYNCWS(wsid, dat, cantmount(wsid, 'decompress'))
+			return cantmount(wsid, 'decompress')
 		end
 
 		if not IsUGCFilePath(path) and not file.Exists(path, 'MOD') then
 			dbg(path, "IsUGCFilePath", IsUGCFilePath(path), "file.Exists", file.Exists(path, 'MOD'))
-			return SYNCWS(wsid, dat, cantmount(wsid, "file-missing"))
+			return cantmount(wsid, "file-missing")
 		end
 	end
 
@@ -375,7 +351,7 @@ function coFetchWS(wsid, skip_maxsize)
 				collectgarbage('step', 40000)
 			end
 			accu = accu + (tonumber(sz) or 0)
-			if accu > 1024 * 1024 then
+			if accu > GC_EVERY then
 				accu = 0
 				collectgarbage('step', 20000)
 			end
@@ -391,7 +367,7 @@ function coFetchWS(wsid, skip_maxsize)
 			dbg("coFetchWS", "gma.rebuild_nolua", "No rebuild necessary or possible")
 		else
 			dbge("coFetchWS", "gma.rebuild_nolua", wsid, err, err2)
-			return SYNCWS(wsid, dat, cantmount(wsid, "gmarebuild"))
+			return cantmount(wsid, "gmarebuild")
 		end
 	end
 
@@ -402,7 +378,7 @@ function coFetchWS(wsid, skip_maxsize)
 	res[wsid] = result
 	_load_info_history[wsid] = {state = "ready", time = SysTime()}
 
-	return SYNCWS(wsid, dat, result)
+	return result
 end
 
 function FetchWS(wsid, cb)
@@ -410,7 +386,7 @@ function FetchWS(wsid, cb)
 	cb(coFetchWS(wsid))
 end
 
-function MountWS(path)
+function MountWS(path, opt)
 	--TODO: Check blacklist
 	--[[ TODO: 	think I found a fix
 				if something mounts fine once
@@ -427,7 +403,7 @@ function MountWS(path)
 
 	local TIME = SysTime()
 	CRITICAL("mountws", path)
-	local ok, files = MountGMA(path)
+	local ok, files = MountGMA(path, opt)
 	CRITICAL(false)
 	local took = SysTime() - TIME
 	if isdbg() then dbg("MountGMA", path, "took", math.Round(took * 1000) .. ' ms') end
@@ -436,10 +412,19 @@ function MountWS(path)
 	return result, files, took
 end
 
-local function _coMountWS(path)
+local function _coMountWS(path, own)
+	-- checagem dividida em quadros; o que já está montado não passa pelo aviso nem pelas pausas
+	local ok, mounted = pcall(AlreadyMounted, path, nil, true)
+	if ok and mounted then return true, mounted, 0 end
+
+	if SkinLoadHeld(own) then return nil, ERR_MATCH end
 	UIMounting(true)
 	co.sleep(.3)
-	local res, files, took = MountWS(path)
+	if SkinLoadHeld(own) then
+		UIMounting(false)
+		return nil, ERR_MATCH
+	end
+	local res, files, took = MountWS(path, 'checked')
 	UIMounting(false)
 	co.sleep(math.Clamp((took or 0) * 2.4, .2, 2))
 
@@ -451,7 +436,8 @@ local worker, cache = co.work_cacher_filter(
 	end,
 	co.work_cacher(_coMountWS)
 )
-coMountWS = co.worker(worker)
+-- uma montagem por vez
+coMountWS = MakePool(1, worker)
 
 function _coDecompressExt(path)
 	if not HasDecompressHelper() then return nil, 'no helper' end
@@ -711,7 +697,7 @@ function coPlanWSDependencies(wsid, dependency_manifest)
 	return plan
 end
 
-local function _coMountWSChildren(_, wsid, dependency_manifest)
+local function _coMountWSChildren(_, wsid, dependency_manifest, own)
 	local plan, err, err2 = coPlanWSDependencies(wsid, dependency_manifest)
 	if not plan then return nil, err, err2 end
 
@@ -721,17 +707,20 @@ local function _coMountWSChildren(_, wsid, dependency_manifest)
 	end
 
 	for _, id in next, plan.order do
-		local path, err = coFetchWS(id, true)
+		local path, err = coFetchWS(id, true, own)
 		if path then
 			local ok, blacklist_err = GMABlacklist(path, id)
 			if ok then
-				ok, err = coMountWS(path)
+				ok, err = coMountWS(path, own)
 			else
 				err = "blocked: " .. tostring(blacklist_err)
 			end
+			if not ok and err == ERR_MATCH then return nil, ERR_MATCH end
 			if not ok then
 				failures[#failures + 1] = id .. ": " .. tostring(err)
 			end
+		elseif err == ERR_MATCH then
+			return nil, ERR_MATCH
 		else
 			failures[#failures + 1] = id .. ": " .. tostring(err)
 		end
@@ -747,19 +736,20 @@ local worker, cache = co.work_cacher_filter(
 	end,
 	co.work_cacher(_coMountWSChildren)
 )
-local coMountWSDependencyManifest = co.worker(worker)
+local coMountWSDependencyManifest = MakePool(2, worker)
 
-function coMountWSChildren(wsid, dependency_manifest)
+function coMountWSChildren(wsid, dependency_manifest, own)
 	if not dependency_manifest then return true end
 
 	local key = tostring(wsid) .. "|" .. DependencyManifestID(dependency_manifest)
-	return coMountWSDependencyManifest(key, wsid, dependency_manifest)
+	return coMountWSDependencyManifest(key, wsid, dependency_manifest, own)
 end
 
 --TODO: own cache
-function NeedWS(wsid, pl, mdl, dependency_manifest)
+-- own: ver SkinLoadHeld. Devolve nil, ERR_MATCH se a partida começou no meio do caminho.
+function NeedWS(wsid, pl, mdl, dependency_manifest, own)
 	assert(tonumber(wsid), "NeedWS invalid wsid: " .. tostring(wsid))
-	if co.make(wsid, pl, mdl, dependency_manifest) then return end
+	if co.make(wsid, pl, mdl, dependency_manifest, own) then return end
 
 	-- already mounted, don't mount again
 	if steamworks.IsSubscribed(wsid) and file.Exists(mdl, 'GAME') then
@@ -775,11 +765,13 @@ function NeedWS(wsid, pl, mdl, dependency_manifest)
 
 	co.sleep(.1)
 
-	local path, err, err2 = coFetchWS(wsid) -- also decompresses
+	local path, err, err2 = coFetchWS(wsid, nil, own) -- also decompresses
 
-	co.sleep(1)
+	co.sleep(.2)
 
-	SetUIFetching(wsid, false, not path and (err and tostring(err) or "FAILED?"))
+	local held = SkinLoadHeld(own) or err == ERR_MATCH
+	SetUIFetching(wsid, false, not path and not held and (err and tostring(err) or "FAILED?") or nil)
+	if held then return nil, ERR_MATCH end
 
 	if not path then
 		if err ~= 'oversize' then
@@ -836,14 +828,15 @@ function NeedWS(wsid, pl, mdl, dependency_manifest)
 	end
 
 	if ShouldMountChildren() then
-		local children_ok, children_err, children_err2 = coMountWSChildren(wsid, dependency_manifest)
+		local children_ok, children_err, children_err2 = coMountWSChildren(wsid, dependency_manifest, own)
+		if children_err == ERR_MATCH then return nil, ERR_MATCH end
 		if not children_ok then
 			dbg("NeedWS", wsid, "child mount fail", children_err, children_err2)
 			coUIDependencyFailureMsg(pl, wsid, children_err, children_err2)
 		end
 	end
 
-	local ok, err = coMountWS(path)
+	local ok, err = coMountWS(path, own)
 
 	if not ok then
 		dbg("NeedWS", wsid, "mount fail", err)
@@ -949,6 +942,8 @@ function coFetchGMA(download_info, pl, mdl)
 	local ok, data, len, hdrs, retcode = co.fetch(download_info_actual)
 	SetUIFetching(filename, false, not ok and data or retcode ~= 200 and "server returned an error" or nil, true)
 	if not ok then return nil, data or 'download failed' end
+
+	if SkinLoadHeld(pl == nil or pl == LocalPlayer()) then return nil, ERR_MATCH end
 
 	-- TODO: lower memory usage instantly rather than this?
 	--dbgn(2,'NeedHTTPGMA','minimized garbage after download',coMinimizeGarbage())
@@ -1069,7 +1064,7 @@ function coFetchGMA(download_info, pl, mdl)
 				co.waittick()
 			end
 			accu = accu + (tonumber(sz) or 0)
-			if accu > 1024 * 1024 then
+			if accu > GC_EVERY then
 				accu = 0
 				collectgarbage('step', 20000)
 				co.waittick()
@@ -1110,7 +1105,7 @@ function NeedHTTPGMA(download_info, pl, mdl)
 	if not data then return data, err, err2 end
 	if not data.path then return nil, 'nopath' end
 
-	ok, err = coMountWS(data.path)
+	ok, err = coMountWS(data.path, pl == LocalPlayer())
 
 	if not ok then
 		dbg("NeedHTTPGMA", download_info, "mount fail", err)

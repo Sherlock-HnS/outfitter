@@ -30,6 +30,7 @@ function istable(x) return type(x) == "table" end
 outfitter = setmetatable({
     dbg = stub, dbgn = stub,
     IsOutfitChangeBlocked = function() return blocked end,
+    IsMatchLocked = function() return blocked end,
     IsSkinChangeBlocked = function() return false end,
     DecodeOutfitterPayload = function(v) return v, v .. ".dl" end,
     EncodeOutfitterPayload = stub,
@@ -48,6 +49,20 @@ util = setmetatable({ IsModelLoaded = function() return true end }, { __index = 
 
 FILES["lua/outfitter/sv.lua"]()
 local O = outfitter
+
+-- o precache faria os clientes carregarem o modelo no meio da partida: espera ela acabar
+do
+    local loaded = {}
+    util.IsModelLoaded = function(m) loaded[#loaded + 1] = m return true end
+    blocked = true
+    O.PrecacheModel("entrada.mdl")
+    O.ApplyQueuedOutfits()
+    assert(#loaded == 0, "nenhum precache com a partida no ar")
+    blocked = false
+    O.ApplyQueuedOutfits()
+    O.ApplyQueuedOutfits()
+    assert(#loaded == 1 and loaded[1] == "entrada.mdl", "entra uma vez quando a partida acaba")
+end
 O.PrecacheModel = stub
 
 local function send(v) return O.NetData(pl, "OF", v) end

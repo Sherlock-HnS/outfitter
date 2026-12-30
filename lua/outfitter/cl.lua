@@ -31,7 +31,10 @@ local function SET(pl)
 
 	pl.outfitter_mdl = mdl
 	pl.outfitter_download_info = download_info
-	if mdl and ret then ApplyAppearance(pl) end
+	if mdl and ret then
+		MarkModelApplied(mdl)
+		ApplyAppearance(pl)
+	end
 	if not ret then
 		dbge("SET FAIL?", ret, mdl, download_info)
 	end
@@ -167,6 +170,18 @@ function ScheduleOutfitRetry(pl, download_info, err)
 	end)
 end
 
+-- Fim da partida (cl_gate.lua): quem gastou as tentativas ganha outras
+function RetryFailedOutfits()
+	for _, pl in player.Iterator() do
+		local last = pl.outfitter_last_error
+		if last and pl ~= LocalPlayer() and pl.outfitter_nvar and not pl.outfitter_mdl and not RETRY_NEVER[last.error] then
+			pl.outfitter_retry = nil
+			if tonumber(last.download_path) then ResetWS(last.download_path) end
+			pl.outfitter_nvar = nil -- o resync (net.lua) aplica de novo
+		end
+	end
+end
+
 function ChangeOutfitThread(pl)
 	pl.outfitter_changing = true
 	pl.outfitter_last_error = nil
@@ -205,7 +220,8 @@ function ChangeOutfitThread(pl)
 		end
 
 		local newhash = pl:OutfitHash()
-		if pl:OutfitCheckHash(hash) then
+		-- ERR_MATCH: a partida começou no meio; volta ao início, onde espera ela acabar
+		if err ~= ERR_MATCH and pl:OutfitCheckHash(hash) then
 			if i > 1 then
 				dbgn(3, "ChangeOutfitThread", "finished changing after", i, "iterations", pl)
 			end
@@ -219,6 +235,16 @@ local function HBAD(pl, hash)
 	local ok = pl:OutfitCheckHash(hash)
 	return not ok
 end
+
+-- Espera a vez de carregar o modelo e confere se ainda é para vestir
+local function coBeforeSet(pl, hash, mdl, dependency_manifest)
+	coModelSlot(mdl)
+	if not co.wait_player(pl) then return false, "noplayer" end
+	if HBAD(pl, hash) then return false, "outdated" end
+	if SkinLoadHeld(pl == LocalPlayer()) and not IsModelReady(mdl, dependency_manifest) then return false, ERR_MATCH end
+	return true
+end
+
 -- DoChangeOutfit: NO callback. NOT to be called from coroutine.
 
 --TODO: change to iterative to fix shit
@@ -238,6 +264,19 @@ function ChangeOutfitThreadWorker(pl, hash)
 		return true
 	end
 
+	-- Partida no ar: só passa o que já está carregado. O resto espera aqui, antes de qualquer download.
+	local own = pl == LocalPlayer()
+	while SkinLoadHeld(own) and not IsModelReady(mdl, dependency_manifest) do
+		pl.outfitter_held = true
+		co.sleep(1)
+		if not co.wait_player(pl) then return false, "noplayer" end
+		if HBAD(pl, hash) then
+			pl.outfitter_held = nil
+			return false, "outdated"
+		end
+	end
+	pl.outfitter_held = nil
+
 	-- 2. If model exists then just apply it
 	local exists = HasMDL(mdl)
 	if exists then
@@ -253,8 +292,9 @@ function ChangeOutfitThreadWorker(pl, hash)
 				return false, "blocked title"
 			end
 			-- The model may have been mounted before its required items.
-			if ShouldMountChildren() then
-				local ok, err, err2 = coMountWSChildren(download_info, dependency_manifest)
+			if ShouldMountChildren() and not SkinLoadHeld(own) then
+				local ok, err, err2 = coMountWSChildren(download_info, dependency_manifest, own)
+				if not ok and err == ERR_MATCH then return false, ERR_MATCH end
 				if not ok then
 					dbg("ChangeOutfit", download_info, "child mount fail", err, err2)
 					coUIDependencyFailureMsg(pl, download_info, err, err2)
@@ -275,7 +315,8 @@ function ChangeOutfitThreadWorker(pl, hash)
 			return false, "canoutfit"
 		end
 
-		if HBAD(pl, hash) then return false, "outdated" end
+		local ok, err = coBeforeSet(pl, hash, mdl, dependency_manifest)
+		if not ok then return false, err end
 
 		local ok, err = SET(pl, mdl, download_info, skin, bodygroups)
 		if not ok and IsEnabled() then
@@ -293,6 +334,7 @@ function ChangeOutfitThreadWorker(pl, hash)
 
 	------------ TIME PASSES ONLY HERE -------------
 	local ok, err = AcquireAssets(download_info, pl, mdl, dependency_manifest)
+	if not ok and err == ERR_MATCH then return false, ERR_MATCH end
 	local acquire_failed = not ok and (err or "unknown")
 	if not ok then
 		dbg("DoChangeOutfit", "NeedWS failed", err, "continuing...", pl, mdl, download_info)
@@ -335,7 +377,8 @@ function ChangeOutfitThreadWorker(pl, hash)
 	end
 
 	-- 6. The hook may have changed our outfit
-	if HBAD(pl, hash) then return false, "outdated" end
+	local ok, err = coBeforeSet(pl, hash, mdl, dependency_manifest)
+	if not ok then return false, err end
 
 	-- 7. Actually set the outfit!
 	SET(pl, mdl, download_info, skin, bodygroups)
@@ -351,7 +394,7 @@ end
 
 function AcquireAssets(download_info, pl, mdl, dependency_manifest)
 	if download_info and tonumber(download_info) then
-		return NeedWS(download_info, pl, mdl, dependency_manifest)
+		return NeedWS(download_info, pl, mdl, dependency_manifest, pl == LocalPlayer())
 	end
 	if IsHTTPURL(download_info) then
 		local ok, err = AllowedHTTPURLFor(download_info, pl)
@@ -364,6 +407,7 @@ end
 
 function RemoveOutfit()
 	timer.Remove(Tag .. "_broadcast") -- um envio adiado mandaria a roupa removida
+	timer.Remove(Tag .. "_announce")
 	NetworkOutfit()
 	OnChangeOutfit(LocalPlayer())
 end
@@ -415,20 +459,54 @@ hook.Add("PlayerSlowThink", Tag, function(pl)
 	end
 end)
 
--- A skin vestida sozinha ao entrar (autowear) podia nunca chegar ao servidor: o envio sai logo
--- após o InitPostEntity, quando o servidor ainda pode descartá-lo. Sem confirmação a skin só
--- aparecia depois de trocar para outra e voltar. Depois do autowear confere se o servidor
--- tem a minha roupa (GetNetData volta o que ele replicou) e manda de novo se não tiver.
-local VERIFY_TIMER = Tag .. "_verify_broadcast"
-function VerifyBroadcastAfterAutowear()
-	local tries = 0
-	timer.Create(VERIFY_TIMER, 6, 4, function()
-		tries = tries + 1
+-- O que está na minha tela tem que ser o que o servidor mostra aos outros. Um envio pode se perder
+-- (servidor descarta logo após a entrada) ou ser recusado pelo limite de tempo, e a skin ficava só
+-- para quem a usa até trocar de novo. Compara de tempos em tempos e reenvia.
+local CHECK_EVERY, CHECK_TRIES = 6, 5
+local check_key, check_tries
+
+function CheckMyBroadcast()
+	local pl = LocalPlayer()
+	if not IsValid(pl) or pl.outfitter_changing or timer.Exists(BROADCAST_TIMER) then return end
+
+	local mdl, download_info = pl:OutfitInfo()
+	if not mdl or not download_info or pl:GetOutfitSuppress() then return end
+	-- na partida o servidor põe a troca na fila e publica quando ela acabar
+	if IsOutfitChangeBlocked(pl) or IsSkinBlacklisted(download_info) then return end
+
+	local key = mdl .. "|" .. tostring(download_info)
+	if key ~= check_key then check_key, check_tries = key, 0 end
+
+	local val = pl:GetNetData(NTag)
+	local sv_mdl, sv_download
+	if val then sv_mdl, sv_download = DecodeOutfitterPayload(val) end
+	if sv_mdl == mdl and tostring(sv_download) == tostring(download_info) then
+		check_tries = 0
+		return
+	end
+
+	if check_tries >= CHECK_TRIES or RealTime() - last_broadcast < CHECK_EVERY then return end
+	check_tries = check_tries + 1
+	dbg("CheckMyBroadcast", "servidor sem a minha roupa, reenviando", check_tries)
+	BroadcastMyOutfit()
+end
+
+timer.Create(Tag .. "_check_broadcast", CHECK_EVERY, 0, CheckMyBroadcast)
+
+-- Entrou com a partida no ar: avisa a todos qual é a skin salva sem baixar nada. Todos baixam
+-- juntos no fim da partida, em vez de só depois de o dono terminar o próprio download.
+local ANNOUNCE_TIMER = Tag .. "_announce"
+function AnnounceEntryOutfit(mdl, download_info, dependency_manifest, skin, bodygroups)
+	local function send()
+		last_broadcast = RealTime()
+		NetworkOutfit(mdl, download_info, dependency_manifest, skin, bodygroups)
+	end
+	send()
+	timer.Create(ANNOUNCE_TIMER, 16, 3, function()
 		local pl = LocalPlayer()
 		if not IsValid(pl) then return end
-		if not pl:OutfitInfo() then return timer.Remove(VERIFY_TIMER) end
-		if pl:GetNetData(NTag) ~= nil then return timer.Remove(VERIFY_TIMER) end
-		dbg("VerifyBroadcast", "servidor sem a minha roupa, reenviando", tries)
-		BroadcastMyOutfit()
+		-- chegou, ou o jogador já vestiu/escolheu outra coisa
+		if pl:GetNetData(NTag) ~= nil or pl:OutfitInfo() then return timer.Remove(ANNOUNCE_TIMER) end
+		send()
 	end)
 end

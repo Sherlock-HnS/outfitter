@@ -20,14 +20,14 @@ end
 
 -- ============================================================
 -- Skin de entrada
--- Quem entra com a partida no ar tinha a skin salva presa na fila: via em si mesmo, mas
--- os outros viam o modelo padrão até a partida acabar. A primeira skin de cada conexão
--- passa direto pela trava; as trocas seguintes continuam indo para a fila.
+-- A primeira skin de cada conexão (a salva) é anunciada a todos mesmo com a partida no ar; as
+-- trocas seguintes vão para a fila. Anunciar não baixa nada: cada cliente segura o download até o
+-- fim da partida (cl_gate.lua) e só mostra antes quem usa um modelo que ele já tem carregado.
 -- ============================================================
 outfitter_allow_entry_skin = CreateConVar(
 	"outfitter_allow_entry_skin", "1",
 	{ FCVAR_ARCHIVE, FCVAR_NOTIFY },
-	"Show a player's first outfit of the connection right away, even during a match (0 = queue it too)"
+	"Announce a player's first outfit of the connection right away, even during a match (0 = queue it too)"
 )
 
 function AllowEntrySkin()
@@ -135,13 +135,19 @@ local function PlaysLiveMatch(pl)
 	return team ~= nil and (team == TEAM_HIDERS or team == TEAM_KILLERS)
 end
 
+-- Trava ligada e partida no ar, para qualquer pessoa. É o que segura o download e a montagem nos
+-- clientes (cl_gate.lua): a lista de confiança troca de skin, mas não faz os outros baixarem.
+function IsMatchLocked()
+	return ShouldBlockOutfit() and InMatch()
+end
+
 -- true = o servidor vai recusar (ou enfileirar) a troca de outfit deste jogador agora.
 -- Vale para todo mundo fora do tempo entre partidas, inclusive espectador e quem está no menu:
 -- a trava existe para os clientes não baixarem roupa nova no meio da partida, e a
 -- roupa de um espectador também é baixada por todos.
 function IsOutfitChangeBlocked(pl)
 	if not IsValid(pl) or IsWhitelistedPlayer(pl) then return false end
-	return ShouldBlockOutfit() and InMatch()
+	return IsMatchLocked()
 end
 
 -- Skin/bodygroup do mesmo outfit durante a partida: travado quando o gamemode pede

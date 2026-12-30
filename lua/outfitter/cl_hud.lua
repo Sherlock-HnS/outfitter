@@ -11,7 +11,7 @@ local function ResolveTitle(download_path)
     local info = _load_info_history[download_path]
     if info and info.title then return info.title end
     if tonumber(download_path) then
-        local cached = _ws_cache and _ws_cache[download_path]
+        local cached = _ws_cache and _ws_cache[tostring(download_path)]
         if cached and istable(cached) then
             local fileinfo = cached[1]
             if istable(fileinfo) and isstring(fileinfo.title) then
@@ -24,7 +24,7 @@ end
 local function ResolveSizeStr(download_path)
     if not download_path then return end
     if tonumber(download_path) then
-        local cached = _ws_cache and _ws_cache[download_path]
+        local cached = _ws_cache and _ws_cache[tostring(download_path)]
         if cached and istable(cached) then
             local fileinfo = cached[1]
             if istable(fileinfo) and fileinfo.size then
@@ -66,7 +66,10 @@ hook.Add("HUDPaintBackground", Tag, function()
 
     if mdl then
         local info = download_path and _load_info_history[download_path]
-        if info then
+        if ent.outfitter_held then
+            status = L"outfitter_hud_pending"
+            status_color = Color(200, 200, 120)
+        elseif info then
             if info.state == "error" then
                 status = L("outfitter_hud_failed", ExplainErrorCode(info.error, download_path) or info.error or L"outfitter_err_unknown")
                 status_color = Color(255, 120, 120)

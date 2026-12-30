@@ -725,7 +725,7 @@ function coUIAdoptCurrentOutfit()
 	adopting = key
 
 	local prev = chosen_download_info
-	local path = coFetchWS(wsid) -- worn, so normally already fetched
+	local path = coFetchWS(wsid, nil, true) -- worn, so normally already fetched
 	local mdls, extramodelinfos
 	if isstring(path) then
 		mdls, extramodelinfos = GMAPlayerModels(path)
@@ -815,11 +815,32 @@ function UIBroadcastMyOutfit()
 	return mdl, wsid
 end
 
+-- A partida começou entre a escolha do addon e a do modelo: vai para a fila do guarda-roupa.
+-- Vestir agora mostraria a skin só na tela de quem escolheu.
+local function QueueChosenModel(n)
+	if not SkinLoadHeld(true) then return false end
+	local mdl = mdllist and mdllist[n]
+	if not mdl or not tonumber(chosen_download_info) then
+		UIError("Você não pode trocar de outfit durante a partida.")
+		return true
+	end
+	WardrobeQueueEntry({
+		mdl = mdl.Name,
+		wsid = tonumber(chosen_download_info),
+		skin = 0,
+		dependency_manifest = chosen_dependency_manifest,
+		v2 = true,
+	})
+	return true
+end
+
 local relay_opengui
 function UIChangeModelToID(n, opengui)
 	if co.make(n, opengui) then return end
 
 	dbg("UIChangeModelToID", n)
+
+	if QueueChosenModel(n) then return end
 
 	UIClearBodyGroupData()
 	UIClearSkin()
@@ -841,9 +862,10 @@ function UIChangeModelToID(n, opengui)
 	end
 
 	assert(mount_path, "mount_path missing for " .. tostring(chosen_download_info))
-	local ok, err = coMountWS(mount_path)
+	local ok, err = coMountWS(mount_path, true)
 
 	if not ok then
+		if err == ERR_MATCH and QueueChosenModel(n) then return end
 		if opengui then UIOpenGUI() end
 		return UIError(L("outfitter_mountwserror", err))
 	end
@@ -954,8 +976,13 @@ function UIChoseWorkshop(wsid, opengui, review_dependencies)
 
 	SetUIFetching(wsid, true)
 	co.sleep(.5)
-	local path, err, err2 = coFetchWS(wsid) -- also decompresses
+	local path, err, err2 = coFetchWS(wsid, nil, true) -- also decompresses
 	co.sleep(.2)
+	if err == ERR_MATCH then
+		SetUIFetching(wsid, false)
+		WardrobeQueueWorkshop(wsid)
+		return
+	end
 	SetUIFetching(wsid, false, not path and (err and tostring(err) or "FAILED?"))
 
 	if not path then
@@ -1299,6 +1326,16 @@ function coDoAutowear(saved)
 		if not CheckOwnHTTPURL(wsid) then return end
 	end
 
+	-- Partida no ar (ou começou no meio): a skin espera na fila do guarda-roupa. A salva, de quem
+	-- acabou de entrar, já é anunciada aos outros.
+	local function QueueAfterMatch()
+		WardrobeQueueEntry(t, saved == nil)
+		if not saved then
+			AnnounceEntryOutfit(mdl, wsid, dependency_manifest, tonumber(skin) or 0, istable(bodygroup) and bodygroup or nil)
+		end
+	end
+	if SkinLoadHeld(true) then return QueueAfterMatch() end
+
 	local fetch_id = is_http and (URLFilename(wsid) or "httpgma:" .. util.CRC(wsid)) or wsid
 	SetUIFetching(fetch_id, true)
 	co.sleep(.5)
@@ -1309,9 +1346,13 @@ function coDoAutowear(saved)
 		path = data and data.path
 		if data and not path then err = "nopath" end
 	else
-		path, err, err2 = coFetchWS(wsid)
+		path, err, err2 = coFetchWS(wsid, nil, true)
 	end
 	co.sleep(.2)
+	if err == ERR_MATCH or SkinLoadHeld(true) then
+		SetUIFetching(fetch_id, false)
+		return QueueAfterMatch()
+	end
 	SetUIFetching(fetch_id, false, not path and (err and tostring(err) or "FAILED?"))
 
 	if not path then
@@ -1375,14 +1416,16 @@ function coDoAutowear(saved)
 
 	if not skip_additional_checks then
 		assert(mount_path, "mount_path missing for " .. tostring(chosen_download_info))
-		local ok, err = coMountWS(mount_path)
+		local ok, err = coMountWS(mount_path, true)
 
 		if not ok then
+			if err == ERR_MATCH then return QueueAfterMatch() end
 			return UIError(L("outfitter_mountwserror", err))
 		end
 	end
 
 	assert(mdl)
+	if SkinLoadHeld(true) then return QueueAfterMatch() end
 
 	UISetSilentApplyModel(mdl)
 
@@ -1390,9 +1433,8 @@ function coDoAutowear(saved)
 	OnChangeOutfit(LocalPlayer(), mdl, chosen_download_info, tonumber(skin) or 0, istable(bodygroup) and bodygroup or nil, dependency_manifest)
 
 	-- Manda ao servidor antes de arrumar lista de modelos, mãos e bodygroups: um erro ali
-	-- matava a corrotina e a skin ficava só na tela de quem usa.
+	-- matava a corrotina e a skin ficava só na tela de quem usa. CheckMyBroadcast (cl.lua) confere se chegou.
 	BroadcastMyOutfit()
-	VerifyBroadcastAfterAutowear()
 
 	if skip_additional_checks then
 		mdls, extramodelinfos = GMAPlayerModels(mount_path)

@@ -18,7 +18,14 @@ end
 
 local precache_ent
 local precached, precached_n = {}, 0
+local precache_waiting = {}
 function PrecacheModel(mdl)
+	-- O precache faz todo cliente que tem o arquivo carregar o modelo na hora: espera a partida acabar.
+	if IsMatchLocked() then
+		precache_waiting[mdl] = true
+		return
+	end
+
 	local loaded = util.IsModelLoaded(mdl)
 	if loaded then return end
 
@@ -242,6 +249,12 @@ end
 
 -- Fila da troca bloqueada: passa por NetData de novo (cooldown, sanidade) e só então replica.
 function ApplyQueuedOutfits()
+	if next(precache_waiting) and not IsMatchLocked() then
+		local waiting = precache_waiting
+		precache_waiting = {}
+		for mdl in next, waiting do PrecacheModel(mdl) end
+	end
+
 	for _, pl in player.Iterator() do
 		local val = pl.outfitter_queued
 		if val and not IsOutfitChangeBlocked(pl) then

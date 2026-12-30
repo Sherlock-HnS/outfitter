@@ -300,7 +300,7 @@ do
 	function ExplainErrorCode(err, download_path)
 		if err == 'blocked title' then
 			if download_path then
-				local cached = _ws_cache and _ws_cache[download_path]
+				local cached = _ws_cache and _ws_cache[tostring(download_path)]
 				if istable(cached) then
 					local fileinfo = cached[1]
 					if istable(fileinfo) and isstring(fileinfo.title) then
@@ -312,6 +312,9 @@ do
 				end
 			end
 			return L"outfitter_err_titlefilter"
+		end
+		if err == 'match' then
+			return "partida em andamento, a skin entra quando ela acabar"
 		end
 		if err == 'oversize' then
 			return L"outfitter_err_oversize"
@@ -803,6 +806,10 @@ end
 -- quando eles mudam, então depois de cada SetModel eles voltam daqui (do payload do outfit).
 local bodygroup_lists = {}
 function ApplyAppearance(pl)
+	-- roupa nova esperando para carregar, ou herói da Classe Especial: a skin guardada é de outro modelo
+	local wanted = pl.outfitter_mdl
+	if wanted and pl.enforce_model and pl.enforce_model ~= wanted then return end
+
 	local skin = pl.outfitter_skin
 	if skin then
 		skin = math.max(0, tonumber(skin) or 0)
@@ -948,8 +955,10 @@ end
 function OnPlayerInPVS(pl)
 	if not pl.enforce_model then return end
 
+	-- Voltou para a vista ainda com a roupa: o modelo atual é o do Outfitter, não o original. Guardá-lo
+	-- como original fazia "voltar ao padrão" deixar a roupa antiga na tela dos outros.
 	local neworig = pl:GetModel()
-	if neworig and neworig ~= "" and neworig ~= "models/error.mdl" and neworig ~= "models/player.mdl" then
+	if neworig and neworig ~= pl.enforce_model and neworig ~= "" and neworig ~= "models/error.mdl" and neworig ~= "models/player.mdl" then
 				--NOTE: WARNING: This is a fix attempt at finding original_model when it changes serverside while forcing outfitter playermodel
 		pl.original_model = neworig
 	end
@@ -1053,6 +1062,7 @@ function GMABlacklist(fpath, wsid)
 	local paths = {}
 	local check_vtfs = {}
 	for i = 1, 8192 * 2 do
+		coBreathe()
 		local entry, err = gma:EnumFiles()
 		if not entry then
 			if err then dbge("GMABlacklist", "enumfiles", wsid, err) end
@@ -1074,6 +1084,7 @@ function GMABlacklist(fpath, wsid)
 	if not next(check_vtfs) then dbgn(3, "CheckVTF", "none found??") end
 
 	for offset, path in next, check_vtfs do
+		coBreathe()
 		dbgn(2, "CheckVTF", path)
 
 		if not gma:SeekToFileOffset(offset) then return nil, 'seekfail' end
@@ -1106,6 +1117,7 @@ function GMAParseModels(gma)
 	assert(gma)
 	local mdls, vvds, mdlfiles, phys = {}, {}, {}, {}
 	for i = 1, 32000 do
+		coBreathe()
 		local entry, err = gma:EnumFiles()
 		if not entry then
 			if err then
@@ -1285,6 +1297,7 @@ function GMAPlayerModels(fpath)
 
 
 	for k, entry in next, modellist do
+		coBreathe()
 		local path = entry.Name
 		local path_extless = entry.Name:sub(1, -5)
 
@@ -1774,7 +1787,8 @@ end
 _M.MakeLRU = MakeLRU
 
 local cache = MakeLRU(MOUNT_CACHE_MAX)
-function AlreadyMounted(fpath, fd)
+-- breathe: divide a checagem em vários quadros (só chamado de corrotina, fora de callback da Steam)
+function AlreadyMounted(fpath, fd, breathe)
 	local cached = cache.get(fpath)
 	if cached ~= nil then return cached end
 
@@ -1817,6 +1831,7 @@ function AlreadyMounted(fpath, fd)
 	end
 
 	for i = 1, #paths do
+		if breathe then coBreathe() end
 		local path = paths[i]
 		if not file.Exists(path, 'workshop') then
 			return false, path
@@ -1828,6 +1843,8 @@ end
 
 hook.Add("OutfitterDownloadUGCResult", Tag .. '_alreadymounter', function(fileid, path, fd)
 	if not fileid or not path or not fd then return end
+	-- com a cópia sem Lua o caminho montado é outro e este resultado nunca seria usado
+	if ShouldStripLuaFromDownloads() then return end
 	local pos = fd:Tell()
 	local sz = fd:Size()
 	fd:Seek(pos)
@@ -1861,8 +1878,9 @@ function GMAFiles(fpath)
 end
 
 local game_MountGMA = game.MountGMA
+-- opt: 'force' monta sem checar; 'checked' = quem chamou já viu que não está montado
 function MountGMA(fpath, opt)
-	if opt ~= 'force' then
+	if opt ~= 'force' and opt ~= 'checked' then
 		local ok, res, err = pcall(AlreadyMounted, fpath)
 		if not ok then
 			res, err = nil, res

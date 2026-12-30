@@ -182,6 +182,33 @@ function RetryFailedOutfits()
 	end
 end
 
+-- A skin salva era tentada uma vez só: se a Steam falhasse na entrada, o jogador ficava sem ela até a
+-- troca de mapa, e os outros também. Volta pela fila do guarda-roupa, que respeita a trava da partida.
+local own_retry
+function ScheduleSavedOutfitRetry(entry, err)
+	if RETRY_NEVER[err] or not tonumber(entry.wsid) then return end
+
+	local function still_wanted()
+		local saved = GetAutowear()
+		return saved and saved.mdl == entry.mdl and tostring(saved.wsid) == tostring(entry.wsid)
+	end
+	if not still_wanted() then return end -- escolha feita agora: quem escolheu já viu o erro
+
+	local key = entry.mdl .. "|" .. tostring(entry.wsid)
+	if not own_retry or own_retry.key ~= key then own_retry = { key = key, tries = 0 } end
+	local delay = RETRY_DELAYS[own_retry.tries + 1]
+	if not delay then return end
+	own_retry.tries = own_retry.tries + 1
+
+	dbg("ScheduleSavedOutfitRetry", key, err, "nova tentativa em", delay, "s")
+	timer.Create(Tag .. "_own_retry", delay, 1, function()
+		-- vestiu, escolheu ou está baixando outra coisa: a escolha mais nova vale
+		local pl = LocalPlayer()
+		if not IsValid(pl) or pl:OutfitInfo() or OutfitQueueBusy() or not still_wanted() then return end
+		WardrobeQueueEntry(entry, true)
+	end)
+end
+
 function ChangeOutfitThread(pl)
 	pl.outfitter_changing = true
 	pl.outfitter_last_error = nil

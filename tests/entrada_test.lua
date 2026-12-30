@@ -244,6 +244,44 @@ do
     check(table.concat(order, ",") == "veste,envia", "a skin já foi enviada ao servidor")
 end
 
+-- ===== skin salva: partida no ar e download que falha na entrada =====
+do
+    local env = newenv()
+    env.SERVER, env.CLIENT = false, true
+    env.hook = { Add = stub, Run = stub }
+    env.timer = { Create = stub, Simple = stub, Remove = stub, Exists = stub, Destroy = stub }
+    env.FindMetaTable = function() return {} end
+    env.LocalPlayer = function() return {} end
+    load_in(env, "lua/outfitter/ui.lua")
+
+    local saved = { mdl = "a.mdl", wsid = 1, skin = 2 }
+    env.util = { GetPData = function() return "salva" end }
+    env.json = { decode = function() return saved end }
+    env.co = { sleep = stub }
+    env.IsSkinBlacklisted, env.NormalizeDependencyManifest, env.SetUIFetching = stub, stub, stub
+    env.IsHTTPURL = function() return false end
+    env.ERR_MATCH = "match"
+    local held, result, log = true, nil, {}
+    env.SkinLoadHeld = function(own) assert(own == true) return held end
+    env.WardrobeQueueEntry = function(entry, silent) log[#log + 1] = "fila " .. entry.mdl .. " " .. tostring(silent) end
+    env.AnnounceEntryOutfit = function(mdl, _, _, skin) log[#log + 1] = "avisa " .. mdl .. " " .. skin end
+    env.ResetWS = function() log[#log + 1] = "limpa" end
+    env.coFetchWS = function() log[#log + 1] = "baixa" return false, result end
+    env.ScheduleSavedOutfitRetry = function(entry, err) log[#log + 1] = "repete " .. entry.mdl .. " " .. err end
+
+    env.coDoAutowear()
+    check(table.concat(log, ",") == "fila a.mdl true,avisa a.mdl 2", "na partida: espera na fila e avisa os outros, sem baixar")
+
+    held, log = false, {}
+    result = "match"
+    env.coDoAutowear()
+    check(table.concat(log, ",") == "limpa,baixa,fila a.mdl true,avisa a.mdl 2", "partida começou no download: mesma coisa")
+
+    result, log = "download", {}
+    pcall(env.coDoAutowear)
+    check(table.concat(log, ",") == "limpa,baixa,repete a.mdl download", "falha da Steam agenda nova tentativa")
+end
+
 -- ===== a skin escolhida volta depois da troca de mapa =====
 do
     local env = newenv()

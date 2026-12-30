@@ -57,6 +57,8 @@ globals.sherlockhns_state = 4
 check(not env.IsOutfitChangeBlocked(hider), "estado desconhecido não trava sem o helper")
 env.SherlockHNS = { IsLive = function(state) return state == 2 end }
 
+check(env.IsMatchLockEnabled(), "o guarda-roupa lê se a trava está ligada")
+
 -- trava de download/montagem nos clientes: não depende de quem é a skin
 globals.sherlockhns_state = 2
 check(env.IsMatchLocked(), "partida no ar segura o download para todos")

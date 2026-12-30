@@ -6,7 +6,8 @@
 --   2. game.MountGMA: monta o addon e recarrega os modelos que estavam como erro;
 --   3. o primeiro SetModel de um modelo: lê malha e texturas do disco.
 -- A escolha de cada um continua chegando pela rede. O que está carregado aparece na hora; o resto
--- espera aqui e entra junto, para todos, quando a partida acaba.
+-- espera aqui e entra junto quando a partida acaba. Quem está espectando ou no menu não joga agora, então
+-- baixa a skin dos outros na hora (IsWatching).
 local Tag = 'outfitter'
 module(Tag, package.seeall)
 
@@ -27,10 +28,21 @@ local function StateUnknown()
 	return RealTime() - since < UNKNOWN_GRACE
 end
 
--- own: nil = skin de outra pessoa; true = a do próprio jogador (a lista de confiança passa);
+-- Este cliente está fora da partida: menu, espectador por escolha, na fila ou morto espectando.
+-- Mesma regra do IsBystander do gamemode, que só existe no servidor.
+function IsWatching()
+	local pl = LocalPlayer()
+	if not IsValid(pl) then return false end
+	local SH = rawget(_G, "SherlockHNS")
+	if SH and SH.IsInMenu and SH.IsInMenu(pl) then return true end
+	return pl:Team() == TEAM_SPECTATOR or pl:GetObserverMode() ~= OBS_MODE_NONE
+end
+
+-- own: nil/false = skin de outra pessoa (livre para quem está fora da partida); true = a do próprio jogador (a lista de confiança passa);
 -- "force" = pedido explícito do admin (prévia de skin denunciada)
 function SkinLoadHeld(own)
 	if own == "force" then return false end
+	if not own and IsWatching() then return false end
 	if StateUnknown() then return true end
 	if own then return IsOutfitChangeBlocked(LocalPlayer()) end
 	return IsMatchLocked()
@@ -131,7 +143,7 @@ function MakePool(max, work)
 	end
 end
 
--- Fim da partida: quem tinha falhado ganha novas tentativas
+-- Fim da partida, ou saiu dela para espectar: quem tinha falhado ganha novas tentativas
 local was_held = false
 timer.Create(Tag .. "_gate", 1, 0, function()
 	local held = SkinLoadHeld()

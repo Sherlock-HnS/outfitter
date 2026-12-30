@@ -58,6 +58,11 @@ local state, locked = 0, true
 env.GetGlobalInt = function(_, d) if state == nil then return d end return state end
 env.SherlockHNS = { IsBetweenMatches = function(s) return s == 0 or s == 7 end }
 local me = { valid = true, me = true }
+local team, observer, menu = 1, 0, false
+env.TEAM_SPECTATOR, env.OBS_MODE_NONE = 1002, 0
+env.SherlockHNS.IsInMenu = function() return menu end
+function me:Team() return team end
+function me:GetObserverMode() return observer end
 env.LocalPlayer = function() return me end
 env.IsMatchLocked = function() local s = state or 0 return locked and s ~= 0 and s ~= 7 end
 local trusted = false
@@ -234,6 +239,44 @@ fabio.valid = false
 state = 7
 advance(5)
 check(#log == 0, "quem saiu não é baixado")
+
+-- ===== fora da partida (menu, espectador, morto): a skin dos outros baixa na hora =====
+local function watching(what, set, unset, id)
+    state, log = 2, {}
+    set()
+    local pl = newpl("visto" .. id)
+    wear(pl, id)
+    advance(8)
+    check(pl.model == "m" .. id .. ".mdl" and count("monta " .. id) == 1, what .. ": baixa, monta e aparece na partida")
+    check(env.SkinLoadHeld(true), what .. ": a própria escolha continua esperando")
+    unset()
+    check(env.SkinLoadHeld(), what .. ": de volta à partida, segura de novo")
+end
+watching("menu", function() menu = true end, function() menu = false end, 70)
+watching("espectador", function() team = 1002 end, function() team = 1 end, 71)
+watching("morto espectando", function() observer = 5 end, function() observer = 0 end, 72)
+
+-- jogando: espera; morreu: baixa; reviveu com o download no meio: não copia nem monta
+log = {}
+downloads["73"] = 4
+local rui = newpl("rui")
+wear(rui, 73)
+advance(5)
+check(#log == 0, "jogando, espera")
+observer = 5
+advance(3)
+check(count("baixa 73") == 1, "passou a espectar: começa a baixar")
+observer = 0
+advance(8)
+check(count("copia 73") == 0 and count("monta 73") == 0, "voltou a jogar: a cópia e a montagem esperam")
+state = 7
+advance(8)
+check(rui.model == "m73.mdl", "e entra no intervalo")
+
+-- quem acabou de entrar está no menu: não espera o estado da partida chegar
+env.SherlockHNS.IsInMenu = function() return true end
+check(not env.SkinLoadHeld(), "no menu nem o estado desconhecido segura")
+env.SherlockHNS.IsInMenu = function() return menu end
 
 -- ===== lista de confiança, estado desconhecido, trava desligada =====
 state, trusted = 2, true

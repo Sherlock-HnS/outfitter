@@ -107,7 +107,7 @@ local LOCK_FALLBACK = CreateConVar(
 	"Block outfit changes during a match (used only if the gamemode doesn't publish sherlockhns_lock_outfit)"
 )
 
-local function ShouldBlockOutfit()
+function IsMatchLockEnabled()
 	return GetGlobalBool("sherlockhns_lock_outfit", LOCK_FALLBACK:GetBool())
 end
 
@@ -138,13 +138,13 @@ end
 -- Trava ligada e partida no ar, para qualquer pessoa. É o que segura o download e a montagem nos
 -- clientes (cl_gate.lua): a lista de confiança troca de skin, mas não faz os outros baixarem.
 function IsMatchLocked()
-	return ShouldBlockOutfit() and InMatch()
+	return IsMatchLockEnabled() and InMatch()
 end
 
 -- true = o servidor vai recusar (ou enfileirar) a troca de outfit deste jogador agora.
 -- Vale para todo mundo fora do tempo entre partidas, inclusive espectador e quem está no menu:
--- a trava existe para os clientes não baixarem roupa nova no meio da partida, e a
--- roupa de um espectador também é baixada por todos.
+-- a roupa de um espectador também é baixada pelos outros. Quem está fora da partida baixa a skin
+-- dos outros na hora (cl_gate.lua), mas a própria escolha dele continua esperando.
 function IsOutfitChangeBlocked(pl)
 	if not IsValid(pl) or IsWhitelistedPlayer(pl) then return false end
 	return IsMatchLocked()

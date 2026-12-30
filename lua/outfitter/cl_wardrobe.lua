@@ -537,6 +537,27 @@ local function AddCard(grid, entry)
     remove.DoClick = function() RemoveSkin(entry) end
 end
 
+-- O que o jogador pode estranhar. A trava é opção do painel admin: com ela desligada tudo baixa na
+-- hora para todo mundo e as linhas dela não valem.
+local NOTES_LOCKED = {
+    "Durante a partida, skins novas de outros jogadores não baixam para quem está jogando: você vê o modelo padrão até ela acabar.",
+    "Espectando ou no menu, elas baixam na hora. O jogo pode travar por um instante, mas você já entra vendo as skins.",
+    "No fim da partida várias skins entram juntas e pode haver pequenas travadas. As pesadas podem levar mais de um intervalo.",
+}
+local NOTES_UNLOCKED = {
+    "Skins novas de outros jogadores baixam na hora, inclusive durante a partida, e o jogo pode travar por um instante.",
+}
+local NOTES_ALWAYS = {
+    "Se um download falhar, o jogo tenta de novo sozinho por alguns minutos. Até lá aparece o modelo padrão.",
+}
+
+function WardrobeNotes(lock_enabled)
+    local lines = {}
+    for _, line in ipairs(lock_enabled and NOTES_LOCKED or NOTES_UNLOCKED) do lines[#lines + 1] = "• " .. line end
+    for _, line in ipairs(NOTES_ALWAYS) do lines[#lines + 1] = "• " .. line end
+    return table.concat(lines, "\n")
+end
+
 local PANEL = {}
 
 function PANEL:Init()
@@ -630,6 +651,15 @@ function PANEL:Init()
     status:SetContentAlignment(5)
     status:SetFont("HNSWardrobeSmall")
     status:SetTextColor(C.muted)
+
+    local notes = vgui.Create("DLabel", right)
+    self.lbl_notes = notes
+    notes:Dock(BOTTOM)
+    notes:DockMargin(0, S(8), 0, 0)
+    notes:SetFont("HNSWardrobeSmall")
+    notes:SetTextColor(C.muted)
+    notes:SetWrap(true)
+    notes:SetAutoStretchVertical(true)
 
     local scroll = vgui.Create("DScrollPanel", right)
     scroll:Dock(FILL)
@@ -758,6 +788,12 @@ function PANEL:Think()
         self.signature = signature
         self:RefreshPreview(current)
         self:RefreshCombo()
+    end
+
+    local lock_enabled = IsMatchLockEnabled()
+    if self.lock_enabled ~= lock_enabled then
+        self.lock_enabled = lock_enabled
+        self.lbl_notes:SetText(WardrobeNotes(lock_enabled))
     end
 
     local locked = IsOutfitChangeBlocked(pl)

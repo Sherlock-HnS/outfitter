@@ -108,7 +108,7 @@ local function ClientState(pl, me, mdl, download_info)
 		return "off (outfitter_enabled 0)", COL_DIM
 	end
 	if pl.outfitter_held then
-		return "held", COL_BUSY, "baixa e monta quando a partida acabar"
+		return "held", COL_BUSY, "baixa e monta quando a partida acabar ou ao espectar"
 	end
 	if pl.outfitter_changing then
 		return "loading", COL_BUSY

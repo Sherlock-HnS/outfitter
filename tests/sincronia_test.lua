@@ -105,6 +105,19 @@ local before = plain.model
 watch()
 check(plain.model == before and plain.sets == 0, "quem não tem outfit fica como está")
 
+-- roupa nova esperando o fim da partida: a skin dela não vai para o modelo que ainda está na tela
+local waiting = remote()
+waiting.model, waiting.outfitter_mdl = waiting.enforce_model, "models/outfit/nova.mdl"
+players = { waiting }
+watch()
+check(waiting.skin == 0 and waiting.body[0] == 0, "skin da roupa em espera não é aplicada na antiga")
+
+-- voltou para a vista ainda com a roupa: o modelo original continua sendo o do servidor
+local back = remote()
+back.original_model, back.model = back.model, back.enforce_model
+env.OnPlayerInPVS(back)
+check(back.original_model == "models/player/group01/male_07.mdl", "a roupa não vira o modelo original")
+
 -- bodygroup fora do intervalo do modelo é ignorado
 local odd = remote()
 odd.outfitter_bodygroups = { Head = 9 }

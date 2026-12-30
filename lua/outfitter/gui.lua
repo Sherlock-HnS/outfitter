@@ -68,6 +68,11 @@ local function RunCEFCodecCheck()
 	end
 end
 
+-- Direct .gma download links are mounted, never shown in a browser, so the CEF codec check does not apply
+function IsDirectGMAURL(url)
+	return IsHTTPURL(url) and (url:lower():match("^[^?#]*") or ""):find("%.gma$") ~= nil
+end
+
 function CheckCEFCodec(cb)
 	if cef_codec_available ~= nil then
 		if cb then cb(cef_codec_available) end
@@ -356,12 +361,9 @@ function PANEL:CreateOutfitPage(page)
 			hidegui()
 		else
 			if IsHTTPURL(url) then
-				if AllowedHTTPURL(url) then
+				if CheckOwnHTTPURL(url) then
 					hidegui()
 					UIChoseHTTPGMA(url, true)
-				else
-					chat.AddText("#outfitter_warnlist")
-					surface.PlaySound "common/warning.wav"
 				end
 			else
 				dbg("Not HTTP URL", url)
@@ -376,7 +378,7 @@ function PANEL:CreateOutfitPage(page)
 		local submit = function()
 			SubmitURL(url, hidegui)
 		end
-		if UrlToWorkshopID(url, true) then
+		if UrlToWorkshopID(url, true) or IsDirectGMAURL(url) then
 			return submit()
 		end
 		if not outfitter_debug_cefcheck:GetBool() then
@@ -637,7 +639,7 @@ function PANEL:CreateSettingsPage(page)
 	Check(downloads, "#outfitter_dlnotif", Tag .. "_download_notifications", "#outfitter_dlnotiftip")
 
 	local links = Form("#outfitter_set_links", false)
-	Check(links, "#outfitter_outsidews", Tag .. "_allow_http_test", "#outfitter_outsidewstip")
+	Check(links, "#outfitter_outsidews", Tag .. "_allow_http", "#outfitter_outsidewstip")
 	Check(links, "#outfitter_untrustedurl", Tag .. "_allow_unsafe_http", "#outfitter_untrustedurltip")
 
 	local troubleshooting = Form("#outfitter_set_troubleshooting", false)

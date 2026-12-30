@@ -173,6 +173,14 @@ local function EntryLabel(entry)
     return entry.title or (entry.mdl and MDLToUI(entry.mdl)) or ("Skin " .. tostring(entry.wsid))
 end
 
+-- Skin que não pôde entrar porque a partida está no ar. Não passa por cima de uma escolha mais nova.
+-- silent: a skin salva de quem acabou de entrar, que a pessoa não escolheu agora
+function WardrobeQueueEntry(entry, silent)
+    if pending ~= nil then return end
+    if silent then pending = entry return end
+    Enqueue(entry, "\"" .. EntryLabel(entry) .. "\"")
+end
+
 -- ============================================================
 -- Skins do servidor: playermodel nativo (cl_playermodel), sem baixar nada pelo Outfitter.
 -- O gamemode aplica o modelo no servidor e todos veem.
@@ -277,7 +285,7 @@ end, Tag .. "_native")
 timer.Create(Tag .. "_wardrobe_pending", 1, 0, function()
     if pending == nil then return end
     local pl = LocalPlayer()
-    if not IsValid(pl) or IsOutfitChangeBlocked(pl) then return end
+    if not IsValid(pl) or SkinLoadHeld(true) then return end
     local value = pending
     pending = nil
     if value == false then ResetSkin() else WearSkin(value) end

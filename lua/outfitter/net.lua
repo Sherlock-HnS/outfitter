@@ -203,19 +203,6 @@ hook.Add("InitPostEntity", Tag .. "_sync", function()
 	end
 end)
 
--- Diagnóstico: o que este cliente sabe da skin de cada um.
-concommand.Add("outfitter_status", function()
-	MsgN("[Outfitter] alto desempenho: ", tostring(IsHighPerf()), " | failsafe: ", tostring(IsFailsafe()))
-	for _, pl in player.Iterator() do
-		local val = pl:GetNetData(NTag)
-		local mdl, download_info = pl:OutfitInfo()
-		local err = pl.outfitter_last_error
-		MsgN(("%s | servidor: %s | skin: %s (%s) | modelo na tela: %s | erro: %s"):format(
-			pl:Nick(), val and "enviou" or "nada", tostring(mdl or "nenhuma"), tostring(download_info or "-"),
-			tostring(pl:GetModel()), err and tostring(err.error) or "-"))
-	end
-end, nil, "Show what this client knows about every player's outfit")
-
 local function OnPlayerPVS(pl, inpvs)
 	if inpvs == false then return end
 	OnPlayerInPVS(pl)

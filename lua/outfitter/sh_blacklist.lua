@@ -368,7 +368,7 @@ function PreviewOutfit(wsid, mdl, dependency_manifest, cb)
 		return
 	end
 	co(function()
-		local _, err = NeedWS(key, LocalPlayer(), mdl, NormalizeDependencyManifest(dependency_manifest))
+		local _, err = NeedWS(key, LocalPlayer(), mdl, NormalizeDependencyManifest(dependency_manifest), "force")
 		local ready = HasMDL(mdl)
 		if cb then cb(ready, not ready and tostring(err or "o modelo não foi encontrado no addon") or nil) end
 	end)

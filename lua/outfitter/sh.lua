@@ -541,7 +541,14 @@ function InitCrashSys()
 		return t and t[val]
 	end
 
+	-- Cada SetPData é uma gravação em disco, e isto roda em toda montagem e troca de modelo. Só
+	-- serve à lista automática de crash, então com ela desligada (padrão) não grava nada.
+	local recorded = false
 	function CRITICAL(a, b)
+		if a and not AutoblacklistEnabled() then return end
+		if not a and not recorded then return end
+		recorded = a and a ~= "" or false
+
 		util.SetPData("0", CrashingTagk, a or "")
 		if not a or a == "" then return end
 		util.SetPData("0", CrashingTagv, b)

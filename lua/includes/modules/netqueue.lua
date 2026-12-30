@@ -82,7 +82,8 @@ function net.queue(targets, func)
 
     local notok = false
     for _, pl in next, (targets or player.GetHumans()) do
-        notok = notok or not net.queuesingle(pl, func)
+        -- a chamada vem antes do `or`: uma fila cheia não pode pular os jogadores seguintes
+        notok = not net.queuesingle(pl, func) or notok
     end
 
     return not notok

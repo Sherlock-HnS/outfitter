@@ -104,7 +104,8 @@ function api.describe_outfit_error(ply)
     return nil
 end
 
----Temporarily unblocks a player's outfit (session-only) and retries downloading/applying it.
+---Temporarily unblocks a player's outfit (session-only, also bypasses the size limit) and retries downloading/applying it.
+---Outfits from HTTP URLs are downloaded no matter whose outfits outfitter_allow_http lets through, if the site is trusted.
 ---Clears the workshop fetch failure cache so a previously-blocked item is fetched again.
 ---@param ply Player
 ---@return boolean ok
@@ -124,6 +125,8 @@ function api.retry_outfit(ply)
     if download_path and tonumber(download_path) then
         TemporarilyAllowWS(download_path)
         ResetWS(download_path)
+    elseif IsHTTPURL(download_path) then
+        AllowHTTPURLManually(download_path)
     end
 
     ply.outfitter_last_error = nil
@@ -137,6 +140,15 @@ _M.api = api
 
 if CLIENT then
     local T = language.GetPhrase
+
+    -- "Download from <site>" when only outfitter_allow_http is in the way, otherwise "retry"
+    local function AddRetryOption(submenu, ent)
+        local last = ent.outfitter_last_error
+        local http = last and IsHTTPManualError(last.error)
+        submenu:AddOption(http and L("outfitter_http_download", URLDomain(last.download_path)) or "#outfitter_tempunblock", function()
+            api.retry_outfit(ent)
+        end):SetImage(http and "icon16/world_go.png" or "icon16/arrow_refresh.png")
+    end
 
     properties.Add("outfitter", {
         MenuLabel = "#outfitter",
@@ -176,9 +188,7 @@ if CLIENT then
 
                     submenu:AddOption(reason, function() end):SetImage("icon16/exclamation.png")
 
-                    submenu:AddOption("Temporarily Unblock & Retry", function()
-                        api.retry_outfit(ent)
-                    end):SetImage("icon16/arrow_refresh.png")
+                    AddRetryOption(submenu, ent)
 
                     submenu:AddOption("#outfitter_copymodelpath", function()
                         SetClipboardText(netdata.mdl)
@@ -197,9 +207,7 @@ if CLIENT then
                 local failed = ent.outfitter_last_error
                     or (download_path and _load_info_history[download_path] and _load_info_history[download_path].state == "error")
                 if failed then
-                    submenu:AddOption("#outfitter_tempunblock", function()
-                        api.retry_outfit(ent)
-                    end):SetImage("icon16/arrow_refresh.png")
+                    AddRetryOption(submenu, ent)
                 end
                 submenu:AddOption("#outfitter_copymodelpath", function()
                     SetClipboardText(mdl)

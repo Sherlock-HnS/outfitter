@@ -43,6 +43,15 @@ flowchart TD
     R --> S[Apply outfit to player]
 ```
 
+### Trava da partida (Sherlock HnS)
+
+`SkinLoadHeld` (`cl_gate.lua`) é conferido antes de cada etapa pesada: antes de começar o download, antes de cada tentativa, depois do download (antes da cópia sem Lua), antes de montar e antes do primeiro `SetModel`. Quem para por ela devolve `ERR_MATCH`, que não fica guardado como falha, e tenta de novo quando a partida acaba.
+
+As etapas que travam o jogo, por ordem do fluxo:
+
+1. `gma.rebuild_nolua`: relê e regrava o addon inteiro num quadro só. A Steam fecha o arquivo quando o callback do download termina, então não dá para dividir.
+2. `game.MountGMA`: monta o addon e recarrega os modelos que estavam como erro.
+3. Primeiro `SetModel`: lê malha e texturas do disco.
 
 ### Planned extra features
 

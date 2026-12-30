@@ -248,7 +248,7 @@ do
 	function GetTitleBlocklist() return {} end
 
 	-- Session-only bypasses for specific workshop items ("temporarily unblock").
-	-- These only skip the local title blocklist; the NSFW/content rating filter still applies.
+	-- These skip the local title blocklist and the outfitter_maxsize limit; the NSFW/content rating filter still applies.
 	local temporary_allows = {}
 
 	function TemporarilyAllowWS(wsid)
@@ -300,7 +300,7 @@ do
 	function ExplainErrorCode(err, download_path)
 		if err == 'blocked title' then
 			if download_path then
-				local cached = _ws_cache and _ws_cache[download_path]
+				local cached = _ws_cache and _ws_cache[tostring(download_path)]
 				if istable(cached) then
 					local fileinfo = cached[1]
 					if istable(fileinfo) and isstring(fileinfo.title) then
@@ -312,6 +312,9 @@ do
 				end
 			end
 			return L"outfitter_err_titlefilter"
+		end
+		if err == 'match' then
+			return "partida em andamento, a skin entra quando ela acabar"
 		end
 		if err == 'oversize' then
 			return L"outfitter_err_oversize"
@@ -333,6 +336,12 @@ do
 		end
 		if err == 'notgma' then
 			return L"outfitter_err_notgma"
+		end
+		if err == 'decompress' then
+			return L"outfitter_err_decompress"
+		end
+		if err == 'lzma-nosize' then
+			return L"outfitter_err_lzma_nosize"
 		end
 		if err == 'gma-parse' then
 			return L"outfitter_err_gma_parse"
@@ -363,6 +372,15 @@ do
 		end
 		if err == 'disabled' then
 			return L"outfitter_err_disabled"
+		end
+		if err == 'http-manual' or err == 'http-warning' then
+			return L"outfitter_err_http_manual"
+		end
+		if err == 'http-friends' then
+			return L"outfitter_err_http_friends"
+		end
+		if err == 'http-untrusted' then
+			return L("outfitter_err_http_untrusted", URLDomain(tostring(download_path)))
 		end
 		return err
 	end
@@ -425,20 +443,146 @@ do
 end
 
 do
-	local outfitter_allow_http = CreateClientConVar("outfitter_allow_http_test", "0", true, false, "Allow HTTP downloads from outside workshop (UNSAFE)")
-	function CanDownloadViaHTTP()
-		return outfitter_allow_http:GetBool()
-	end
-end
-do
+	-- Sherlock HnS: vem desligado (0). O original baixa de todos por padrão, mas aqui a skin de um site só
+	-- apareceria para parte dos jogadores.
+	-- Whose outfits may be downloaded from HTTP URLs without asking.
+	-- Manual: only when picked from the player's right-click menu (api.retry_outfit).
+	local MANUAL, EVERYONE, FRIENDS = 0, 1, 2
+	local outfitter_allow_http = CreateClientConVar("outfitter_allow_http", tostring(MANUAL), true, false,
+		"Download outfits from outside the Workshop: 0 = manually (right-click a player), 1 = everyone's, 2 = friends' only", 0, 2)
 	local outfitter_allow_unsafe_http = CreateClientConVar("outfitter_allow_unsafe_http", "0", true, false, "Load outfits from untrusted URLs (may leak IP)")
-	function AllowedHTTPURL(url, bypass_can_download)
-		if not CanDownloadViaHTTP() and bypass_can_download ~= true then return false end
-		if outfitter_allow_unsafe_http:GetBool() then return true end
-		if _G.gurl and _G.gurl.check_url_easy then
-			return _G.gurl.check_url_easy(url)
+
+	-- The first automatic HTTP download ever waits for ShowHTTPWarning (cl_hud.lua)
+	local warned_key = Tag .. '_http_warned'
+	local warned = util.GetPData("0", warned_key) == "1"
+
+	function HTTPWarningShown()
+		return warned
+	end
+
+	function SetHTTPWarningShown(shown)
+		warned = shown ~= false
+		if warned then
+			util.SetPData("0", warned_key, "1")
+		else
+			util.RemovePData("0", warned_key)
 		end
-		chat.AddText(Color(255, 100, 0), "[outfitter] ", Color(255, 255, 255), "URL blocked. Enable outfitter_allow_unsafe_http or install the gurl addon.")
+	end
+
+	function SetHTTPManual()
+		outfitter_allow_http:SetInt(MANUAL)
+	end
+
+	function AllowsUntrustedURLs()
+		return outfitter_allow_unsafe_http:GetBool()
+	end
+
+	cvars.AddChangeCallback("outfitter_allow_http", function()
+		-- whoever changes this knows what it does
+		SetHTTPWarningShown()
+		RetryHTTPPlayers()
+	end, Tag)
+
+	cvars.AddChangeCallback("outfitter_allow_unsafe_http", function(_, _, new)
+		if tobool(new) then RetryHTTPPlayers() end
+	end, Tag)
+
+	-- Fills a DComboBox with the outfitter_allow_http choices
+	function SetupHTTPModeCombo(combo)
+		combo:SetSortItems(false)
+		combo:SetTooltip("#outfitter_http_modetip")
+		combo.OnSelect = function(_, _, _, data)
+			outfitter_allow_http:SetInt(tonumber(data))
+			-- picking the current value again is an answer to the first download warning, too
+			if not warned then
+				SetHTTPWarningShown()
+				RetryHTTPPlayers()
+			end
+		end
+		combo:AddChoice("#outfitter_http_everyone", tostring(EVERYONE), nil, "icon16/world.png")
+		combo:AddChoice("#outfitter_http_friends", tostring(FRIENDS), nil, "icon16/group.png")
+		combo:AddChoice("#outfitter_http_manual", tostring(MANUAL), nil, "icon16/mouse.png")
+		combo:SetConVar("outfitter_allow_http")
+	end
+
+	function URLDomain(url)
+		return (url:match("^%w-://(.+)") or url):match("^([^/]+)") or url
+	end
+
+	-- Is the URL on a trusted download site (or are untrusted ones allowed)?
+	function AllowedHTTPURL(url)
+		if outfitter_allow_unsafe_http:GetBool() then return true end
+		if _G.gurl and _G.gurl.check_url then
+			return _G.gurl.check_url(url)
+		end
+		return false, "gurl addon missing"
+	end
+
+	-- URLs the user typed in themselves this session: they may wear these even when
+	-- the URL is not on the allowed list (other players will still refuse them).
+	local own_urls = {}
+	function AllowHTTPURLForSelf(url)
+		own_urls[url] = true
+	end
+
+	-- URLs picked from a player's right-click menu this session. Still have to be on a trusted site.
+	local manual_urls = {}
+	function AllowHTTPURLManually(url)
+		manual_urls[url] = true
+	end
+
+	-- Returns true, or false and an error code for ExplainErrorCode
+	function AllowedHTTPURLFor(url, pl)
+		local is_me = pl == LocalPlayer()
+		if is_me and own_urls[url] then return true end
+
+		if not AllowedHTTPURL(url) then return false, "http-untrusted" end
+		if manual_urls[url] then return true end
+
+		local mode = outfitter_allow_http:GetInt()
+		if mode == MANUAL then return false, "http-manual" end
+		if mode == FRIENDS and not is_me and not IsFriend(pl) then return false, "http-friends" end
+
+		if not warned then
+			ShowHTTPWarning()
+			return false, "http-warning"
+		end
+
+		return true
+	end
+
+	-- Would downloading it manually help?
+	function IsHTTPManualError(err)
+		return err == "http-manual" or err == "http-friends" or err == "http-warning"
+	end
+
+	-- The settings changed: try the outfits they were blocking again
+	function RetryHTTPPlayers()
+		for _, pl in player.Iterator() do
+			local last = pl.outfitter_last_error
+			if last and (IsHTTPManualError(last.error) or last.error == "http-untrusted") then
+				if pl == LocalPlayer() then
+					local mdl, download_info, skin, bodygroups = pl:OutfitInfo()
+					if mdl then
+						OnChangeOutfit(pl, mdl, download_info, skin, bodygroups, pl:OutfitDependencyManifest())
+					end
+				else
+					pl.outfitter_nvar = nil
+					OnPlayerVisible(pl)
+				end
+			end
+		end
+	end
+
+	-- Link digitado pelo próprio jogador. Só com a opção ligada e site confiável: senão a skin
+	-- apareceria apenas na tela de quem colou o link.
+	function CheckOwnHTTPURL(url)
+		if outfitter_allow_http:GetInt() ~= MANUAL and AllowedHTTPURL(url) then
+			AllowHTTPURLForSelf(url)
+			return true
+		end
+		chat.AddText("#outfitter_warnlist")
+		surface.PlaySound "common/warning.wav"
 		return false
 	end
 
@@ -487,6 +631,11 @@ end
 
 -- Sem opção "só amigos": todos veem a skin de todos.
 function IsFriendly() return true end
+
+function IsFriend(pl)
+	if pl.IsFriend then return LocalPlayer():IsFriend(pl) end
+	return pl:GetFriendStatus() == "friend"
+end
 
 --TODO
 local outfitter_failsafe = CreateClientConVar("outfitter_failsafe", "0", true, false, "Ticked automatically after crash detected from outfit apply")
@@ -657,6 +806,10 @@ end
 -- quando eles mudam, então depois de cada SetModel eles voltam daqui (do payload do outfit).
 local bodygroup_lists = {}
 function ApplyAppearance(pl)
+	-- roupa nova esperando para carregar, ou herói da Classe Especial: a skin guardada é de outro modelo
+	local wanted = pl.outfitter_mdl
+	if wanted and pl.enforce_model and pl.enforce_model ~= wanted then return end
+
 	local skin = pl.outfitter_skin
 	if skin then
 		skin = math.max(0, tonumber(skin) or 0)
@@ -802,8 +955,10 @@ end
 function OnPlayerInPVS(pl)
 	if not pl.enforce_model then return end
 
+	-- Voltou para a vista ainda com a roupa: o modelo atual é o do Outfitter, não o original. Guardá-lo
+	-- como original fazia "voltar ao padrão" deixar a roupa antiga na tela dos outros.
 	local neworig = pl:GetModel()
-	if neworig and neworig ~= "" and neworig ~= "models/error.mdl" and neworig ~= "models/player.mdl" then
+	if neworig and neworig ~= pl.enforce_model and neworig ~= "" and neworig ~= "models/error.mdl" and neworig ~= "models/player.mdl" then
 				--NOTE: WARNING: This is a fix attempt at finding original_model when it changes serverside while forcing outfitter playermodel
 		pl.original_model = neworig
 	end
@@ -846,7 +1001,10 @@ hook.Add("PlayerTick", Tag, function(p)
 	recursing = false
 end)
 
-function TestLZMA(fpath)
+local MAX_LZMA_SIZE = 1024 * 1024 * 512
+
+-- Unpacked size of an LZMA file (what util.Compress makes), or nil and an error code
+function LZMASize(fpath)
 	-- if IsUGCFilePath(fpath) -- TODO
 
 	local f = file.Open(fpath, 'rb', 'MOD')
@@ -858,17 +1016,28 @@ function TestLZMA(fpath)
 	local dat = f:Read(14)
 	f:Close()
 
-	if not dat or #dat < 14 then return false, 'size' end
+	if not dat or #dat < 14 then return nil, 'notlzma' end
 
-	local decompressed_size, dict_size, props = util.DecompressInfo(dat)
-	if not decompressed_size then return decompressed_size, dict end
-	if decompressed_size > 1024 * 1024 * 512 then
+	-- Tools that stream their output (xz, 7-Zip with stdin) leave the size out, but util.Decompress needs it
+	if dat:sub(6, 13) == ("\255"):rep(8) and dat:byte(1) < 225 then
+		return nil, 'lzma-nosize'
+	end
+
+	local decompressed_size = util.DecompressInfo(dat)
+	if not decompressed_size or decompressed_size <= 0 then return nil, 'notlzma' end
+	if decompressed_size > MAX_LZMA_SIZE then
 		return nil, 'oversize'
 	end
 
 	--TODO: Check 2^n and 2^n + 2^(n-1)
 	-- https://svn.python.org/projects/external/xz-5.0.3/doc/lzma-file-format.txt
 
+	return decompressed_size
+end
+
+function TestLZMA(fpath)
+	local size, err = LZMASize(fpath)
+	if not size then return false, err end
 	return true
 end
 
@@ -893,6 +1062,7 @@ function GMABlacklist(fpath, wsid)
 	local paths = {}
 	local check_vtfs = {}
 	for i = 1, 8192 * 2 do
+		coBreathe()
 		local entry, err = gma:EnumFiles()
 		if not entry then
 			if err then dbge("GMABlacklist", "enumfiles", wsid, err) end
@@ -914,6 +1084,7 @@ function GMABlacklist(fpath, wsid)
 	if not next(check_vtfs) then dbgn(3, "CheckVTF", "none found??") end
 
 	for offset, path in next, check_vtfs do
+		coBreathe()
 		dbgn(2, "CheckVTF", path)
 
 		if not gma:SeekToFileOffset(offset) then return nil, 'seekfail' end
@@ -946,6 +1117,7 @@ function GMAParseModels(gma)
 	assert(gma)
 	local mdls, vvds, mdlfiles, phys = {}, {}, {}, {}
 	for i = 1, 32000 do
+		coBreathe()
 		local entry, err = gma:EnumFiles()
 		if not entry then
 			if err then
@@ -1125,6 +1297,7 @@ function GMAPlayerModels(fpath)
 
 
 	for k, entry in next, modellist do
+		coBreathe()
 		local path = entry.Name
 		local path_extless = entry.Name:sub(1, -5)
 
@@ -1384,34 +1557,26 @@ concommand.Add("outfitter_camera_toggle",
 	nil, "Toggle thirdperson camera")
 
 concommand.Add("outfitter_dump", function()
-	local COL_PLAYER = Color(255, 200, 100)
 	local COL_INFO = Color(180, 180, 180)
 	local COL_SECTION = Color(130, 200, 255)
 	local COL_VALUE = Color(200, 255, 200)
 	local COL_NONE = Color(140, 140, 140)
 	local COL_KEY = Color(200, 200, 200)
 
---[[TODO: Add 
-	local key = util.GetPData("0", CrashingTagk, false)
-	if not key or key == "" then return end
-	local val = util.GetPData("0", CrashingTagv, "")
-	
-	Model: GetModel or original_model
-	Outfi: OutfitInfo if exists
-	 - skin
-	 - bodygroup table
-	 - etc
-	]]
+	if PrintPlayerStatus then
+		PrintPlayerStatus(true)
+	end
 
-	MsgC(COL_SECTION, "\n=== Players ===\n")
-	for i, pl in ipairs(player.GetAll()) do
-		local mdl, download_path, skin, bodygroups = pl:OutfitInfo()
-		MsgC(COL_PLAYER, string.format("[%d] %s\n", pl:UserID(), pl:Nick()))
-		MsgC(COL_KEY, "  original_model = ")
-		MsgC(COL_INFO, pl.original_model or "nil\n")
-		MsgC(COL_KEY, "  OutfitInfo: ")
-		MsgC(COL_INFO, string.format("mdl=%s, download_path=%s, skin=%s, bodygroups=%s\n",
-			tostring(mdl), tostring(download_path), tostring(skin), tostring(bodygroups or {})))
+	MsgC(COL_SECTION, "\n=== Crash blacklist ===\n")
+	local crashlist = GetCrashList and GetCrashList()
+	if crashlist and next(crashlist) then
+		for key, vals in pairs(crashlist) do
+			for val in pairs(istable(vals) and vals or {}) do
+				MsgC(COL_INFO, tostring(key), " ", tostring(val), "\n")
+			end
+		end
+	else
+		MsgC(COL_NONE, "none\n")
 	end
 
 	MsgC(COL_SECTION, "\n=== Autoload ===\n")
@@ -1622,7 +1787,8 @@ end
 _M.MakeLRU = MakeLRU
 
 local cache = MakeLRU(MOUNT_CACHE_MAX)
-function AlreadyMounted(fpath, fd)
+-- breathe: divide a checagem em vários quadros (só chamado de corrotina, fora de callback da Steam)
+function AlreadyMounted(fpath, fd, breathe)
 	local cached = cache.get(fpath)
 	if cached ~= nil then return cached end
 
@@ -1665,6 +1831,7 @@ function AlreadyMounted(fpath, fd)
 	end
 
 	for i = 1, #paths do
+		if breathe then coBreathe() end
 		local path = paths[i]
 		if not file.Exists(path, 'workshop') then
 			return false, path
@@ -1676,6 +1843,8 @@ end
 
 hook.Add("OutfitterDownloadUGCResult", Tag .. '_alreadymounter', function(fileid, path, fd)
 	if not fileid or not path or not fd then return end
+	-- com a cópia sem Lua o caminho montado é outro e este resultado nunca seria usado
+	if ShouldStripLuaFromDownloads() then return end
 	local pos = fd:Tell()
 	local sz = fd:Size()
 	fd:Seek(pos)
@@ -1709,8 +1878,9 @@ function GMAFiles(fpath)
 end
 
 local game_MountGMA = game.MountGMA
+-- opt: 'force' monta sem checar; 'checked' = quem chamou já viu que não está montado
 function MountGMA(fpath, opt)
-	if opt ~= 'force' then
+	if opt ~= 'force' and opt ~= 'checked' then
 		local ok, res, err = pcall(AlreadyMounted, fpath)
 		if not ok then
 			res, err = nil, res

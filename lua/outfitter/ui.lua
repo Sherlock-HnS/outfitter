@@ -299,6 +299,10 @@ concommand.Add(Tag .. '_reset', function()
 	UICancelAll()
 end, nil, "Reset outfit to default player model")
 
+concommand.Add(Tag .. '_clear', function()
+	UICancelAll()
+end, nil, "Remove your outfit, the same as outfitter_reset")
+
 concommand.Add(Tag, function(_, _, args, line)
 	if not line then
 		chat.AddText(L"outfitter_warnoutdatedaddon")
@@ -413,7 +417,14 @@ CWHITE = Color(255, 255, 255, 255)
 CBLACK = Color(0, 0, 0, 0)
 -- Human readable reason strings shared by the outfit choose/autowear paths
 local function DownloadErr(err)
-	return tostring(err ~= nil and tostring(err) or GetLastMountErr and GetLastMountErr())
+	if err == nil and GetLastMountErr then err = GetLastMountErr() end
+	if err == nil then return L"outfitter_err_unknown" end
+	return tostring(ExplainErrorCode and ExplainErrorCode(err) or err)
+end
+
+-- "Download failed for workshop X" / "Download failed for <url>"
+local function DownloadFailMsg(source, err)
+	return L(IsHTTPURL(source) and "outfitter_dlfailurl" or "outfitter_dlfailws", source, err)
 end
 
 local function ModelsErr(err)
@@ -714,7 +725,7 @@ function coUIAdoptCurrentOutfit()
 	adopting = key
 
 	local prev = chosen_download_info
-	local path = coFetchWS(wsid) -- worn, so normally already fetched
+	local path = coFetchWS(wsid, nil, true) -- worn, so normally already fetched
 	local mdls, extramodelinfos
 	if isstring(path) then
 		mdls, extramodelinfos = GMAPlayerModels(path)
@@ -804,11 +815,32 @@ function UIBroadcastMyOutfit()
 	return mdl, wsid
 end
 
+-- A partida começou entre a escolha do addon e a do modelo: vai para a fila do guarda-roupa.
+-- Vestir agora mostraria a skin só na tela de quem escolheu.
+local function QueueChosenModel(n)
+	if not SkinLoadHeld(true) then return false end
+	local mdl = mdllist and mdllist[n]
+	if not mdl or not tonumber(chosen_download_info) then
+		UIError("Você não pode trocar de outfit durante a partida.")
+		return true
+	end
+	WardrobeQueueEntry({
+		mdl = mdl.Name,
+		wsid = tonumber(chosen_download_info),
+		skin = 0,
+		dependency_manifest = chosen_dependency_manifest,
+		v2 = true,
+	})
+	return true
+end
+
 local relay_opengui
 function UIChangeModelToID(n, opengui)
 	if co.make(n, opengui) then return end
 
 	dbg("UIChangeModelToID", n)
+
+	if QueueChosenModel(n) then return end
 
 	UIClearBodyGroupData()
 	UIClearSkin()
@@ -830,9 +862,10 @@ function UIChangeModelToID(n, opengui)
 	end
 
 	assert(mount_path, "mount_path missing for " .. tostring(chosen_download_info))
-	local ok, err = coMountWS(mount_path)
+	local ok, err = coMountWS(mount_path, true)
 
 	if not ok then
+		if err == ERR_MATCH and QueueChosenModel(n) then return end
 		if opengui then UIOpenGUI() end
 		return UIError(L("outfitter_mountwserror", err))
 	end
@@ -943,14 +976,19 @@ function UIChoseWorkshop(wsid, opengui, review_dependencies)
 
 	SetUIFetching(wsid, true)
 	co.sleep(.5)
-	local path, err, err2 = coFetchWS(wsid) -- also decompresses
+	local path, err, err2 = coFetchWS(wsid, nil, true) -- also decompresses
 	co.sleep(.2)
+	if err == ERR_MATCH then
+		SetUIFetching(wsid, false)
+		WardrobeQueueWorkshop(wsid)
+		return
+	end
 	SetUIFetching(wsid, false, not path and (err and tostring(err) or "FAILED?"))
 
 	if not path then
 		dbg("UIChoseWorkshop", wsid, "FetchWS failed:", err, err2)
 		if opengui then UIOpenGUI() end
-		return UIError(L("outfitter_dlfailws", wsid, DownloadErr(err)))
+		return UIError(DownloadFailMsg(wsid, DownloadErr(err)))
 	end
 	co.sleep(.2)
 
@@ -965,7 +1003,7 @@ function UIChoseWorkshop(wsid, opengui, review_dependencies)
 		local newpath, extramodelinfos = coDecompress(path)
 		if not newpath then
 			if opengui then UIOpenGUI() end
-			return UIError(L("outfitter_dlfailws", wsid, DownloadErr(extramodelinfos)))
+			return UIError(DownloadFailMsg(wsid, DownloadErr(extramodelinfos)))
 		end
 		path = newpath
 
@@ -1068,7 +1106,7 @@ function UIChoseHTTPGMA(download_info, opengui)
 	if not data then
 		dbg("UIChoseHTTPGMA", id, "FetchWS failed:", err, err2)
 		if opengui then UIOpenGUI() end
-		return UIError(L("outfitter_dlfailws", id, DownloadErr(err)))
+		return UIError(DownloadFailMsg(download_info, DownloadErr(err)))
 	end
 	co.sleep(.2)
 
@@ -1084,7 +1122,7 @@ function UIChoseHTTPGMA(download_info, opengui)
 		local newpath, extramodelinfos = coDecompress(path)
 		if not newpath then
 			if opengui then UIOpenGUI() end
-			return UIError(L("outfitter_dlfailws", id, DownloadErr(extramodelinfos)))
+			return UIError(DownloadFailMsg(download_info, DownloadErr(extramodelinfos)))
 		end
 		path = newpath
 
@@ -1100,7 +1138,7 @@ function UIChoseHTTPGMA(download_info, opengui)
 		'[Outfitter] ' .. ModelsErr(extramodelinfos),
 			NOTIFY_ERROR, 2)
 		if opengui then UIOpenGUI() end
-		return UIError(L("outfitter_parsefail", id, ModelsErr(extramodelinfos)))
+		return UIError(L("outfitter_parsefail", download_info, ModelsErr(extramodelinfos)))
 	end
 
 	local ok, err = GMABlacklist(path)
@@ -1282,15 +1320,44 @@ function coDoAutowear(saved)
 
 	dbg("Autowearing", mdl, "from", wsid, "setbodygroupdata=", setbodygroupdata)
 
-	SetUIFetching(wsid, true)
+	local is_http = IsHTTPURL(wsid)
+	if is_http then
+		-- our own saved choice, so like a URL typed into the GUI (warns if others can't see it)
+		if not CheckOwnHTTPURL(wsid) then return end
+	end
+
+	-- Partida no ar (ou começou no meio): a skin espera na fila do guarda-roupa. A salva, de quem
+	-- acabou de entrar, já é anunciada aos outros.
+	local function QueueAfterMatch()
+		WardrobeQueueEntry(t, saved == nil)
+		if not saved then
+			AnnounceEntryOutfit(mdl, wsid, dependency_manifest, tonumber(skin) or 0, istable(bodygroup) and bodygroup or nil)
+		end
+	end
+	if SkinLoadHeld(true) then return QueueAfterMatch() end
+
+	local fetch_id = is_http and (URLFilename(wsid) or "httpgma:" .. util.CRC(wsid)) or wsid
+	SetUIFetching(fetch_id, true)
 	co.sleep(.5)
-	local path, err, err2 = coFetchWS(wsid)
+	local path, err, err2
+	if is_http then
+		local data
+		data, err, err2 = coFetchGMA(wsid)
+		path = data and data.path
+		if data and not path then err = "nopath" end
+	else
+		path, err, err2 = coFetchWS(wsid, nil, true)
+	end
 	co.sleep(.2)
-	SetUIFetching(wsid, false, not path and (err and tostring(err) or "FAILED?"))
+	if err == ERR_MATCH or SkinLoadHeld(true) then
+		SetUIFetching(fetch_id, false)
+		return QueueAfterMatch()
+	end
+	SetUIFetching(fetch_id, false, not path and (err and tostring(err) or "FAILED?"))
 
 	if not path then
 		dbg("coDoAutowear", wsid, "FetchWS failed:", err, err2)
-		return UIError(L("outfitter_dlfailws", wsid, DownloadErr(err)))
+		return UIError(DownloadFailMsg(wsid, DownloadErr(err)))
 	end
 	co.sleep(.2)
 
@@ -1312,7 +1379,7 @@ function coDoAutowear(saved)
 		if not mdls and extramodelinfos == 'notgma' and TestLZMA(path) then
 			local newpath, extramodelinfos = coDecompress(path)
 			if not newpath then
-				return UIError(L("outfitter_dlfailws", wsid, DownloadErr(extramodelinfos)))
+				return UIError(DownloadFailMsg(wsid, DownloadErr(extramodelinfos)))
 			end
 			path = newpath
 
@@ -1349,14 +1416,16 @@ function coDoAutowear(saved)
 
 	if not skip_additional_checks then
 		assert(mount_path, "mount_path missing for " .. tostring(chosen_download_info))
-		local ok, err = coMountWS(mount_path)
+		local ok, err = coMountWS(mount_path, true)
 
 		if not ok then
+			if err == ERR_MATCH then return QueueAfterMatch() end
 			return UIError(L("outfitter_mountwserror", err))
 		end
 	end
 
 	assert(mdl)
+	if SkinLoadHeld(true) then return QueueAfterMatch() end
 
 	UISetSilentApplyModel(mdl)
 
@@ -1364,9 +1433,8 @@ function coDoAutowear(saved)
 	OnChangeOutfit(LocalPlayer(), mdl, chosen_download_info, tonumber(skin) or 0, istable(bodygroup) and bodygroup or nil, dependency_manifest)
 
 	-- Manda ao servidor antes de arrumar lista de modelos, mãos e bodygroups: um erro ali
-	-- matava a corrotina e a skin ficava só na tela de quem usa.
+	-- matava a corrotina e a skin ficava só na tela de quem usa. CheckMyBroadcast (cl.lua) confere se chegou.
 	BroadcastMyOutfit()
-	VerifyBroadcastAfterAutowear()
 
 	if skip_additional_checks then
 		mdls, extramodelinfos = GMAPlayerModels(mount_path)
@@ -1388,6 +1456,10 @@ function coDoAutowear(saved)
 		dbg("SetBodyGroupData", setbodygroupdata)
 		LocalPlayer():SetBodyGroupData(setbodygroupdata)
 	end
+	if istable(bodygroup) then
+		-- what outfitter_bodygroups_set would have left behind; SetAutowear saves it again
+		LocalPlayer().outfitter_bodygroups = bodygroup
+	end
 	if skin then
 		skin = tonumber(skin or 0) or 0
 		LocalPlayer().outfitter_skin = skin
@@ -1408,6 +1480,103 @@ function UIWarnDownloadFailures(wsid)
 			L"outfitter_steambugalert")
 	end
 end
+
+-- compressing a .gma for sharing it by URL --
+
+local COMPRESS_ERRORS = {
+	compressed = "outfitter_err_compressed",
+	compress = "outfitter_err_compress",
+	filewrite = "outfitter_err_filewrite",
+	file = "outfitter_err_openfile",
+}
+
+local compressing
+
+-- path: a .gma in garrysmod/ or garrysmod/data/, name: file name for the copy, taken from path if missing
+function UICompressGMA(path, name)
+	if compressing then return end
+
+	path = path:Trim():gsub("\\", "/")
+	if file.Exists(path, 'DATA') then path = "data/" .. path end
+
+	name = (name or path):gsub("[?#].*$", ""):match("([^/]*)$"):lower()
+	name = name:gsub("%.gma$", ""):gsub("%.dat$", "")
+	local safe_name = name:gsub("[^%w_%-]+", "_")
+	-- different names can end up the same, don't let their copies overwrite each other
+	if safe_name ~= name or name == "" then safe_name = safe_name .. "_" .. util.CRC(name) end
+	name = safe_name
+
+	compressing = true
+	co(function()
+		UIMsg(L("outfitter_compress_busy", name .. ".gma"))
+		co.sleep(.5) -- let the message show before the freeze
+
+		local ok, out, size, compressed_size = pcall(coCompressGMA, path, name)
+		compressing = false
+
+		if not ok then
+			ErrorNoHalt("[Outfitter] ", tostring(out), "\n")
+			return UIError(L("outfitter_compress_fail", path, L"outfitter_err_compress"))
+		end
+
+		if not out then
+			local phrase = COMPRESS_ERRORS[size]
+			return UIError(L("outfitter_compress_fail", path, phrase and L(phrase) or ExplainErrorCode(size)))
+		end
+
+		UIMsg(L("outfitter_compress_done", string.NiceSize(size), string.NiceSize(compressed_size), "garrysmod/" .. out))
+
+		local limit = OutfitDefaultMaxSize()
+		if size > limit then
+			UIMsg(L("outfitter_ws_overdefault", NiceLimitSize(limit)))
+		end
+	end)
+end
+
+-- Lists what can be compressed: the HTTP outfit being worn and every .gma in garrysmod/data/
+function UIOpenCompressMenu()
+	local menu = DermaMenu()
+
+	local current = api.get_current()
+	local url = current and current.download_path
+	local downloaded = url and GetDownloadedHTTPGMA(url)
+	if downloaded then
+		menu:AddOption(L("outfitter_compress_current", ((URLFilename(url) or url):gsub("[?#].*$", ""))), function()
+			UICompressGMA(downloaded, url)
+		end):SetImage("icon16/user_green.png")
+		menu:AddSpacer()
+	end
+
+	local files = file.Find("*.gma", "DATA")
+	for _, name in ipairs(files or {}) do
+		menu:AddOption(("%s (%s)"):format(name, string.NiceSize(file.Size(name, "DATA"))), function()
+			UICompressGMA(name)
+		end):SetImage("icon16/package.png")
+	end
+
+	if not files or not files[1] then
+		menu:AddOption("#outfitter_compress_nofiles"):SetEnabled(false)
+	end
+
+	menu:Open()
+end
+
+concommand.Add(Tag .. '_compress', function(_, _, args, line)
+	local path = args[2] and line or args[1]
+	if not path or path == "" then
+		return UIError(L"outfitter_compresstip")
+	end
+	UICompressGMA(path)
+end, function(cmd, line)
+	local typed = line:Trim():gsub('"', ""):lower()
+	local options = {}
+	for _, name in ipairs(file.Find("*.gma", "DATA") or {}) do
+		if name:lower():StartsWith(typed) then
+			options[#options + 1] = ('%s "%s"'):format(cmd, name)
+		end
+	end
+	return options
+end, "Make a compressed copy of a .gma in garrysmod/data for sharing it by URL")
 
 -- entry points shared by all GUIs --
 

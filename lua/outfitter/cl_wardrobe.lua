@@ -240,7 +240,7 @@ local function WearSkin(entry)
         end
 
         -- antes de limpar a roupa atual: em espera, nada muda
-        local undo = DownloadBegin(entry.wsid)
+        local undo = DownloadBegin(entry.wsid, entry.mdl)
         if not undo then return end
 
         -- não herda skin/bodygroups da roupa anterior
@@ -583,6 +583,7 @@ function PANEL:Init()
     combo.OnSelect = function(_, _, _, index)
         if self.filling_combo then return end
         GUIChooseMDL(index)
+        self.signature = nil -- escolha recusada (espera entre trocas): a lista volta ao modelo em uso
     end
 
     local name = vgui.Create("DLabel", left)

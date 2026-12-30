@@ -1,7 +1,8 @@
 -- sh_cooldown.lua
 -- Limite de troca de skin: uma troca a cada outfitter_change_cooldown segundos.
 -- Desligado por padrão (0): a skin pode ser trocada a qualquer momento.
--- "Troca" = usar um addon de outfit diferente do atual. Mudar skin/bodygroup/modelo do mesmo addon,
+-- No Sherlock HnS o tempo é definido no painel admin (o gamemode escreve nesta convar).
+-- "Troca" = usar outro addon ou outro modelo do mesmo addon. Mudar skin/bodygroup do mesmo modelo,
 -- voltar ao padrão e a primeira skin de cada mapa (normalmente a salva, que carrega sozinha) são livres.
 -- Quem está na whitelist do Outfitter e os admins (que testam skins denunciadas) não têm limite.
 local Tag = 'outfitter'
@@ -19,15 +20,29 @@ outfitter_change_cooldown = CreateConVar(
     "Seconds a player waits between outfit changes (0 disables the limit)"
 )
 
--- state = { key = addon atual, ready_at = quando a próxima troca é liberada }
+-- Um addon pode ter dezenas de modelos: trocar entre eles também é troca. Sem mdl a chave é só o
+-- addon (antes de baixar ainda não se sabe o modelo).
+function CooldownKey(download_info, mdl)
+    if download_info == nil then return nil end
+    return tostring(download_info) .. "|" .. tostring(mdl or "")
+end
+
+local function SameOutfit(current, key)
+    if current == nil or key == nil then return false end
+    if current == key then return true end
+    return key:sub(-1) == "|" and current:sub(1, #key) == key
+end
+
+-- state = { key = addon|modelo atual, ready_at = quando a próxima troca é liberada }
 function CooldownRemaining(state, key)
-    if outfitter_change_cooldown:GetFloat() <= 0 then return 0 end
-    if key ~= nil and state.key == tostring(key) then return 0 end
-    return math.max(0, (state.ready_at or 0) - CurTime())
+    local cooldown = outfitter_change_cooldown:GetFloat()
+    if cooldown <= 0 then return 0 end
+    if SameOutfit(state.key, key) then return 0 end
+    -- se o admin diminuir o tempo, quem já esperava não fica preso ao antigo
+    return math.Clamp((state.ready_at or 0) - CurTime(), 0, cooldown)
 end
 
 function CooldownStart(state, key)
-    key = tostring(key)
     if state.key == key then return end
     if state.key ~= nil then
         state.ready_at = CurTime() + math.max(0, outfitter_change_cooldown:GetFloat())
@@ -158,16 +173,17 @@ if CLIENT then
         end
     end)
 
-    -- segundos de espera para usar `key`; sem key, para escolher uma skin nova
-    function DownloadWait(key)
+    -- Segundos de espera para usar esse addon/modelo; sem nada, para escolher uma skin nova.
+    -- Só com o addon, o atual é livre: ele já está baixado e a escolha do modelo confere de novo.
+    function DownloadWait(download_info, mdl)
         if Exempt() then return 0 end
-        return CooldownRemaining(mine, key)
+        return CooldownRemaining(mine, CooldownKey(download_info, mdl))
     end
 
     -- Chame antes de baixar. Devolve false se ainda está em espera;
     -- senão devolve uma função que desfaz a troca caso o download falhe.
-    function DownloadBegin(key)
-        local wait = DownloadWait(key)
+    function DownloadBegin(download_info, mdl)
+        local wait = DownloadWait(download_info, mdl)
         if wait > 0 then
             UIError(WaitMessage(wait))
             notification.AddLegacy("[Outfitter] " .. WaitMessage(wait), NOTIFY_ERROR, 5)
@@ -175,10 +191,11 @@ if CLIENT then
         end
         if Exempt() then return function() end end
 
+        local key = CooldownKey(download_info, mdl)
         local old_key, old_ready_at = mine.key, mine.ready_at
         CooldownStart(mine, key)
         return function()
-            if mine.key == tostring(key) then
+            if mine.key == key then
                 mine.key, mine.ready_at = old_key, old_ready_at
             end
         end

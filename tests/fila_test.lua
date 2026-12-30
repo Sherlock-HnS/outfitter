@@ -36,7 +36,7 @@ outfitter = setmetatable({
     EncodeOutfitterPayload = stub,
     SanityCheckNData = stub,
     SVCooldownCheck = function() return true end,
-    SVCooldownAccept = stub,
+    SVCooldownAccept = stub, CooldownKey = stub,
     AllowEntrySkin = function() return false end,
     PrecacheModel = stub,
     DependencyManifestID = stub,

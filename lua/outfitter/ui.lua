@@ -842,6 +842,15 @@ function UIChangeModelToID(n, opengui)
 
 	if QueueChosenModel(n) then return end
 
+	-- antes de mexer na roupa atual: em espera, nada muda
+	local wanted = chosen_download_info and mdllist and mdllist[n]
+	local wait = wanted and DownloadWait(chosen_download_info, wanted.Name) or 0
+	if wait > 0 then
+		UIError("Você poderá trocar de skin de novo em " .. CooldownText(wait) .. ".")
+		if opengui then UIOpenGUI() end
+		return
+	end
+
 	UIClearBodyGroupData()
 	UIClearSkin()
 
@@ -872,8 +881,8 @@ function UIChangeModelToID(n, opengui)
 
 	assert(mdl.Name)
 
-	-- uma troca de addon a cada outfitter_change_cooldown segundos (sh_cooldown.lua)
-	if not DownloadBegin(chosen_download_info) then
+	-- uma troca de addon ou modelo a cada outfitter_change_cooldown segundos (sh_cooldown.lua)
+	if not DownloadBegin(chosen_download_info, mdl.Name) then
 		if opengui then GUIOpen() end
 		return
 	end

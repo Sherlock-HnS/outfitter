@@ -201,8 +201,8 @@ function NetData(pl, k, val)
 	end
 
 	if val then
-		-- uma troca de addon a cada outfitter_change_cooldown segundos (sh_cooldown.lua)
-		if not SVCooldownCheck(pl, tostring(download_info)) then return false end
+		-- uma troca de addon ou modelo a cada outfitter_change_cooldown segundos (sh_cooldown.lua)
+		if not SVCooldownCheck(pl, CooldownKey(download_info, mdl)) then return false end
 
 		local should, remaining = pl:NetDataShouldLimit(NTag, util.IsModelLoaded(mdl) and 3 or 14)
 		if should then
@@ -211,7 +211,13 @@ function NetData(pl, k, val)
 			return false
 		end
 
-		SVCooldownAccept(pl, tostring(download_info))
+		SVCooldownAccept(pl, CooldownKey(download_info, mdl))
+
+		-- a skin que esperava a vez (NTagSkin) é mais velha que a deste envio
+		if payload_skin and pl.outfitter_skin_pending then
+			pl.outfitter_skin_pending = nil
+			pl.outfitter_skin = skin
+		end
 	end
 
 	if val then
@@ -281,7 +287,9 @@ net.Receive(NET_SYNC, function(len, pl)
 	end
 end)
 
-local SKIN_GAP = 0.25
+-- Cada skin aceita é reenviada a todos. Com 0,25 s, um bind de outfitter_skin_set mandava 4 por
+-- segundo sem passar por nenhum limite.
+local SKIN_GAP = 3
 
 local function HandleSkin(pl, n)
 	local mdl, download_info, skin, bodygroups, dependency_manifest = pl:OutfitInfo()
@@ -315,11 +323,13 @@ net.Receive(NTagSkin, function(len, pl)
 
 	local wait = (pl.outfitter_skin_next or 0) - CurTime()
 	if wait > 0 then
-		local had_pending = pl.outfitter_skin_pending ~= nil
 		pl.outfitter_skin_pending = n
-		if not had_pending then
+		-- um timer por vez, mesmo que a pendente tenha sido descartada por um envio de outfit
+		if not pl.outfitter_skin_timer then
+			pl.outfitter_skin_timer = true
 			timer.Simple(wait + 0.01, function()
 				if not IsValid(pl) then return end
+				pl.outfitter_skin_timer = nil
 				local pending = pl.outfitter_skin_pending
 				pl.outfitter_skin_pending = nil
 				if pending then
